@@ -1,111 +1,472 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="#1a3a2e" />
-<meta name="description" content="Tello Staff is the day-to-day staffing tool for residential care home admins — a flexible schedule board, a daily coverage summary, a staff directory, and an AI copilot that knows your actual roster." />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="description" content="Tello Staff — Schedule. Today's coverage. Clock-in. Staff directory. Ask Tello. Free for 30 days, then $10/mo per home." />
+<meta property="og:title" content="Tello Staff — Care Home Staffing, Simplified" />
+<meta property="og:description" content="Run your homes' staffing without living in your head. Schedule. Today's coverage. Clock-in. Staff directory. Ask Tello." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://staff.tello.live/" />
+<link rel="icon" href="data:," />
 <title>Tello Staff — Care Home Staffing, Simplified</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect width=%27100%27 height=%27100%27 rx=%2722%27 fill=%27%231a3a2e%27/%3E%3Ctext x=%2750%27 y=%2770%27 font-size=%2760%27 font-family=%27Arial,sans-serif%27 font-weight=%27bold%27 fill=%27%23e8c15c%27 text-anchor=%27middle%27%3ET%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/marketing.css" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#0f2019;
+    --bg-deep:#0a1711;
+    --panel:#1a3a2e;
+    --panel-2:#143025;
+    --panel-3:#1e4234;
+    --line:rgba(232,193,92,.16);
+    --line-soft:rgba(255,255,255,.09);
+    --ink:#f4f1e6;
+    --muted:#b9c6bc;
+    --muted-2:#8fa398;
+    --gold:#e8c15c;
+    --gold-ink:#241a04;
+    --gold-soft:rgba(232,193,92,.12);
+    --paper:#f7f2e3;
+    --paper-ink:#1c2b22;
+    --paper-muted:#66736a;
+    --green-dot:#2e9e62;
+    --radius:20px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:
+      radial-gradient(900px 520px at 85% -120px, rgba(232,193,92,.13), transparent 60%),
+      radial-gradient(760px 560px at -180px 420px, rgba(46,158,98,.14), transparent 62%),
+      linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+    color:var(--ink);
+    font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  ::selection{background:var(--gold);color:var(--gold-ink)}
+  a{color:inherit}
+  :focus-visible{
+    outline:3px solid var(--gold);
+    outline-offset:3px;
+    border-radius:6px;
+  }
+  .wrap{width:min(1160px,100% - 40px);margin-inline:auto}
+
+  /* ---------- Header ---------- */
+  header{
+    position:sticky;top:0;z-index:50;
+    background:rgba(15,32,25,.86);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--line-soft);
+  }
+  .header-in{
+    display:flex;align-items:center;gap:28px;
+    min-height:66px;
+  }
+  .logo{
+    font-size:1.28rem;font-weight:800;letter-spacing:-.02em;
+    text-decoration:none;white-space:nowrap;
+    display:inline-flex;align-items:center;min-height:44px;
+  }
+  .logo span{color:var(--gold)}
+  nav.main{display:flex;gap:6px;margin-left:auto}
+  nav.main a{
+    text-decoration:none;color:var(--muted);font-weight:600;font-size:.95rem;
+    padding:10px 12px;border-radius:10px;min-height:44px;
+    display:inline-flex;align-items:center;
+  }
+  nav.main a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:9px;
+    min-height:52px;padding:13px 24px;border-radius:14px;
+    font-weight:700;font-size:1rem;text-decoration:none;text-align:center;
+    border:1px solid transparent;cursor:pointer;
+    transition:transform .15s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn-gold{background:var(--gold);color:var(--gold-ink);box-shadow:0 10px 28px rgba(232,193,92,.22)}
+  .btn-gold:hover{background:#f0cd74}
+  .btn-outline{border-color:rgba(255,255,255,.28);color:var(--ink);background:rgba(255,255,255,.03)}
+  .btn-outline:hover{border-color:rgba(255,255,255,.55);background:rgba(255,255,255,.06)}
+  .btn-signin{
+    min-height:44px;padding:10px 20px;border-radius:12px;font-size:.95rem;
+    border-color:rgba(232,193,92,.55);color:var(--gold);background:transparent;
+  }
+  .btn-signin:hover{background:var(--gold-soft);border-color:var(--gold)}
+
+  /* ---------- Hero ---------- */
+  .hero{padding:64px 0 76px}
+  .hero-grid{
+    display:grid;grid-template-columns:1.05fr .95fr;
+    gap:56px;align-items:center;
+  }
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:9px;
+    color:var(--gold);font-weight:700;font-size:.86rem;letter-spacing:.02em;
+    border:1px solid var(--line);background:var(--gold-soft);
+    padding:8px 14px;border-radius:999px;margin:0 0 24px;
+  }
+  .eyebrow::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--gold);flex:none}
+  h1{
+    margin:0 0 22px;
+    font-size:clamp(2.45rem,5.4vw,4.05rem);
+    line-height:1.04;letter-spacing:-.032em;font-weight:800;
+    text-wrap:balance;
+  }
+  .label-line{
+    margin:0 0 34px;
+    font-size:clamp(1.08rem,2vw,1.3rem);
+    line-height:1.5;color:var(--muted);font-weight:600;
+  }
+  .label-line b{color:var(--ink);font-weight:700}
+  .hero-cta{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:20px}
+  .price-line{margin:0;color:var(--muted);font-size:.98rem;line-height:1.55;font-weight:500}
+  .price-line b{color:var(--gold);font-weight:700}
+
+  /* Sample board */
+  .board-wrap{position:relative}
+  .board-wrap::before{
+    content:"";position:absolute;inset:26px -14px -18px 34px;
+    background:var(--panel);border:1px solid var(--line-soft);
+    border-radius:26px;transform:rotate(2.2deg);
+  }
+  .board{
+    position:relative;
+    background:var(--paper);color:var(--paper-ink);
+    border-radius:24px;padding:26px 26px 20px;
+    box-shadow:0 34px 70px rgba(0,0,0,.42);
+    transform:rotate(-1.1deg);
+  }
+  .board-head{
+    display:flex;align-items:center;justify-content:space-between;gap:14px;
+    padding-bottom:18px;border-bottom:2px solid rgba(28,43,34,.1);margin-bottom:8px;
+  }
+  .board-title{font-size:1.32rem;font-weight:800;letter-spacing:-.02em;margin:0}
+  .board-sub{margin:3px 0 0;color:var(--paper-muted);font-size:.9rem;font-weight:600}
+  .sample-pill{
+    flex:none;font-size:.72rem;font-weight:800;letter-spacing:.14em;
+    color:#7a5c10;background:rgba(232,193,92,.35);
+    border:1.5px dashed rgba(122,92,16,.55);
+    padding:6px 11px;border-radius:999px;
+  }
+  .row{
+    display:flex;align-items:center;gap:15px;
+    padding:17px 2px;border-bottom:1px solid rgba(28,43,34,.09);
+  }
+  .row:last-of-type{border-bottom:0}
+  .avatar{
+    flex:none;width:48px;height:48px;border-radius:50%;
+    display:grid;place-items:center;
+    font-weight:800;font-size:.95rem;color:#fff;
+  }
+  .av-1{background:#2e7d52}.av-2{background:#b07d2b}.av-3{background:#3d5a80}
+  .row-main{min-width:0;flex:1}
+  .row-name{font-weight:800;font-size:1.05rem;letter-spacing:-.01em;margin:0}
+  .row-detail{margin:2px 0 0;color:var(--paper-muted);font-size:.92rem;font-weight:500;line-height:1.45}
+  .status{
+    flex:none;display:inline-flex;align-items:center;gap:7px;
+    font-size:.8rem;font-weight:800;padding:7px 12px;border-radius:999px;white-space:nowrap;
+  }
+  .status::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+  .st-on{background:rgba(46,158,98,.16);color:#1d6b41}
+  .st-next{background:rgba(176,125,43,.16);color:#7a5c10}
+  .st-night{background:rgba(61,90,128,.15);color:#2f4a6b}
+  .board-foot{
+    margin:10px 0 0;padding-top:16px;border-top:2px solid rgba(28,43,34,.1);
+    color:var(--paper-muted);font-weight:600;font-size:.94rem;text-align:center;
+  }
+
+  /* ---------- Sections ---------- */
+  section{scroll-margin-top:88px}
+  .section{padding:76px 0}
+  .section-head{max-width:640px;margin-bottom:40px}
+  h2{
+    margin:0 0 12px;font-size:clamp(1.9rem,3.6vw,2.6rem);
+    letter-spacing:-.028em;line-height:1.1;font-weight:800;text-wrap:balance;
+  }
+  .section-sub{margin:0;color:var(--muted);font-size:1.08rem;line-height:1.55;font-weight:500}
+
+  .cards{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}
+  .card{
+    grid-column:span 2;
+    background:linear-gradient(165deg,var(--panel-3),var(--panel-2));
+    border:1px solid var(--line-soft);
+    border-radius:var(--radius);padding:28px 26px;
+  }
+  .card:nth-child(4),.card:nth-child(5){grid-column:span 3}
+  .card-time{border-color:rgba(232,193,92,.45);background:linear-gradient(165deg,#24493a,#173529)}
+  .icon{
+    width:52px;height:52px;border-radius:15px;
+    display:grid;place-items:center;margin-bottom:20px;
+    background:var(--gold-soft);border:1px solid var(--line);color:var(--gold);
+    font-size:1.45rem;line-height:1;
+  }
+  .card h3{margin:0 0 9px;font-size:1.28rem;font-weight:800;letter-spacing:-.018em}
+  .card p{margin:0;color:var(--muted);line-height:1.6;font-size:1rem;font-weight:500}
+
+  /* ---------- Price ---------- */
+  .price-band{
+    background:
+      radial-gradient(640px 300px at 50% -140px, rgba(232,193,92,.2), transparent 65%),
+      linear-gradient(165deg,var(--panel-3),var(--panel-2));
+    border:1px solid var(--line);
+    border-radius:28px;padding:60px 40px;text-align:center;
+  }
+  .price-big{
+    margin:0 0 16px;font-size:clamp(2rem,4.6vw,3.2rem);
+    font-weight:800;letter-spacing:-.03em;line-height:1.12;text-wrap:balance;
+  }
+  .price-big .gold{color:var(--gold)}
+  .price-sub{margin:0 auto 34px;max-width:560px;color:var(--muted);font-size:1.08rem;line-height:1.6;font-weight:500}
+  .price-small{margin:22px 0 0;color:var(--muted-2);font-size:.96rem;font-weight:500}
+  .price-small a{color:var(--gold);font-weight:700;text-decoration:none;padding:6px 2px}
+  .price-small a:hover{text-decoration:underline;text-underline-offset:3px}
+
+  /* ---------- Start steps ---------- */
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;list-style:none;margin:0;padding:0}
+  .step{
+    background:rgba(255,255,255,.03);
+    border:1px solid var(--line-soft);
+    border-radius:var(--radius);padding:28px 26px;
+  }
+  .step-num{
+    width:42px;height:42px;border-radius:50%;
+    display:grid;place-items:center;margin-bottom:18px;
+    background:var(--gold);color:var(--gold-ink);
+    font-weight:800;font-size:1.05rem;
+  }
+  .step h3{margin:0 0 9px;font-size:1.2rem;font-weight:800;letter-spacing:-.015em}
+  .step p{margin:0;color:var(--muted);line-height:1.6;font-weight:500}
+
+  /* ---------- Footer ---------- */
+  footer{border-top:1px solid var(--line-soft);padding:52px 0 44px;margin-top:8px}
+  .footer-grid{display:flex;flex-wrap:wrap;gap:36px;justify-content:space-between;align-items:flex-start}
+  .footer-brand p{margin:12px 0 0;color:var(--muted);line-height:1.6;font-weight:500;max-width:380px}
+  .footer-brand a{color:var(--gold);font-weight:700;text-decoration:none}
+  .footer-brand .logo{color:var(--ink)}
+  .footer-brand a:hover{text-decoration:underline;text-underline-offset:3px}
+  .footer-links{display:flex;flex-wrap:wrap;gap:4px 8px;max-width:560px}
+  .footer-links a{
+    color:var(--muted);text-decoration:none;font-weight:600;font-size:.96rem;
+    padding:10px 12px;min-height:44px;display:inline-flex;align-items:center;border-radius:10px;
+  }
+  .footer-links a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+
+  /* ---------- Mobile ---------- */
+  @media (max-width:920px){
+    .hero-grid{grid-template-columns:1fr;gap:48px}
+    .board-wrap{max-width:560px}
+    .cards{grid-template-columns:1fr 1fr}
+    .card,.card:nth-child(4),.card:nth-child(5){grid-column:span 1}
+    .card:nth-child(5){grid-column:span 2}
+    .steps{grid-template-columns:1fr}
+  }
+  @media (max-width:640px){
+    .wrap{width:calc(100% - 36px)}
+    .header-in{gap:12px;min-height:60px}
+    nav.main a{padding:10px 7px;font-size:.9rem}
+    nav.main a.nav-hide{display:none}
+    .btn-signin{padding:9px 15px}
+    .logo{font-size:1.15rem}
+    .hero{padding:40px 0 56px}
+    .hero-cta .btn{flex:1 1 100%}
+    .board{padding:22px 20px 18px;transform:rotate(-.6deg)}
+    .board-wrap::before{inset:20px -6px -14px 22px}
+    .row{gap:12px;padding:15px 0}
+    .avatar{width:44px;height:44px}
+    .status{padding:6px 10px;font-size:.76rem}
+    .section{padding:56px 0}
+    .cards{grid-template-columns:1fr}
+    .card:nth-child(5){grid-column:span 1}
+    .price-band{padding:44px 24px}
+    .price-band .btn{width:100%}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    .btn{transition:none}
+  }
+</style>
 </head>
 <body>
 
-<header class="site-header">
-  <div class="wrap">
-    <a href="/" class="logo">Tello <span>Staff</span></a>
-    <nav class="site-nav">
-      <a href="/#features">Features</a>
+<header>
+  <div class="wrap header-in">
+    <a class="logo" href="#top">Tello&nbsp;<span>Staff</span></a>
+    <nav class="main" aria-label="Main">
+      <a class="nav-hide" href="#features">Features</a>
+      <a class="nav-hide" href="#price">Price</a>
+      <a href="https://title-22.com/">Title22</a>
+      <a href="/about.html">About</a>
+    </nav>
+    <a class="btn btn-signin" href="/app/">Sign In</a>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Built for residential care home admins</p>
+        <h1>Run your homes' staffing without living in your head.</h1>
+        <p class="label-line"><b>Schedule.</b> Today's coverage. Clock-in. Staff directory. Ask Tello.</p>
+        <div class="hero-cta">
+          <a class="btn btn-gold" href="https://title-22.com/pricing/">Start free in Title22</a>
+          <a class="btn btn-outline" href="#features">See what's included</a>
+        </div>
+        <p class="price-line"><b>Free for 30 days.</b> Then $10/mo per home. $5/mo with the Resident Binder.</p>
+      </div>
+
+      <div class="board-wrap">
+        <div class="board" role="img" aria-label="Sample of Today's Board showing three sample staff members: one on duty, one up next, one tonight.">
+          <div class="board-head">
+            <div>
+              <p class="board-title">Today's Board</p>
+              <p class="board-sub">This shift, one screen</p>
+            </div>
+            <span class="sample-pill">SAMPLE</span>
+          </div>
+
+          <div class="row">
+            <span class="avatar av-1" aria-hidden="true">MS</span>
+            <div class="row-main">
+              <p class="row-name">Maria S.</p>
+              <p class="row-detail">Clocked in 6:58 AM · photo + location</p>
+            </div>
+            <span class="status st-on">On duty</span>
+          </div>
+
+          <div class="row">
+            <span class="avatar av-2" aria-hidden="true">JK</span>
+            <div class="row-main">
+              <p class="row-name">James K.</p>
+              <p class="row-detail">Starts 2:00 PM</p>
+            </div>
+            <span class="status st-next">Up next</span>
+          </div>
+
+          <div class="row">
+            <span class="avatar av-3" aria-hidden="true">AR</span>
+            <div class="row-main">
+              <p class="row-name">Ana R.</p>
+              <p class="row-detail">Tonight 10:00 PM–6:00 AM</p>
+            </div>
+            <span class="status st-night">Tonight</span>
+          </div>
+
+          <p class="board-foot">Coverage, reminders, birthdays. One screen, this shift.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Features -->
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Everything the schedule already needed</h2>
+        <p class="section-sub">Type it the way you already write it. No rigid shift slots.</p>
+      </div>
+
+      <div class="cards">
+        <article class="card">
+          <div class="icon" aria-hidden="true">🗓️</div>
+          <h3>Schedule</h3>
+          <p>Working / Day Off, per home, per day. Week view. Month view for the wall.</p>
+        </article>
+
+        <article class="card">
+          <div class="icon" aria-hidden="true">☀️</div>
+          <h3>Today</h3>
+          <p>Coverage. Reminders. Birthdays. This shift, one screen.</p>
+        </article>
+
+        <article class="card card-time">
+          <div class="icon" aria-hidden="true">🕐</div>
+          <h3>Time</h3>
+          <p>Clock in with photo and location. Breaks included.</p>
+        </article>
+
+        <article class="card">
+          <div class="icon" aria-hidden="true">👥</div>
+          <h3>Staff</h3>
+          <p>Names. Roles. Contact info. Notes. Caregivers and relievers, one place.</p>
+        </article>
+
+        <article class="card">
+          <div class="icon" aria-hidden="true">💬</div>
+          <h3>Ask Tello</h3>
+          <p>Who's free? What's uncovered? Answers from your actual roster.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Price -->
+  <section class="section" id="price" style="padding-top:0">
+    <div class="wrap">
+      <div class="price-band">
+        <p class="price-big">Free for 30 days.<br />Then <span class="gold">$10/mo per home.</span></p>
+        <p class="price-sub">$5/mo per home with the Resident Binder. Added inside Title22 — first home's records free.</p>
+        <a class="btn btn-gold" href="https://title-22.com/pricing/">Start free in Title22</a>
+        <p class="price-small">Already using Tello Staff? <a href="/app/">Sign in</a></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Start -->
+  <section class="section" style="padding-top:0">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Start</h2>
+        <p class="section-sub">Three steps. No new system to learn first.</p>
+      </div>
+
+      <ol class="steps">
+        <li class="step">
+          <div class="step-num" aria-hidden="true">1</div>
+          <h3>Add your homes</h3>
+          <p>One home or several. Each home keeps its own schedule.</p>
+        </li>
+        <li class="step">
+          <div class="step-num" aria-hidden="true">2</div>
+          <h3>Add your staff</h3>
+          <p>Caregivers and relievers, with roles and contact info.</p>
+        </li>
+        <li class="step">
+          <div class="step-num" aria-hidden="true">3</div>
+          <h3>Post the schedule</h3>
+          <p>Working / Day Off, the way you already write it. Staff clock in from their phone.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="logo" href="#top">Tello&nbsp;<span>Staff</span></a>
+      <p>Day-to-day staffing for residential care homes.</p>
+      <p>By <a href="https://title-22.com/">Title22</a> — staff records, training, and compliance.</p>
+    </div>
+    <nav class="footer-links" aria-label="Footer">
+      <a href="#features">Features</a>
+      <a href="#price">Price</a>
+      <a href="/app/">Sign In</a>
       <a href="/about.html">About</a>
       <a href="/privacy.html">Privacy</a>
       <a href="/terms.html">Terms</a>
     </nav>
-    <a href="/app/" class="btn-cta">Sign In</a>
-  </div>
-</header>
-
-<section class="hero">
-  <div class="wrap">
-    <span class="eyebrow">Built for residential care home admins</span>
-    <h1>Run your homes' staffing without living in your head.</h1>
-    <p class="lede">
-      Tello Staff replaces the printout on the corkboard: a schedule board every
-      caregiver can read, a daily coverage view, a staff directory, and an AI
-      copilot that actually knows your roster — not a generic chatbot.
-    </p>
-    <div class="hero-actions">
-      <a href="/app/" class="btn-cta-lg">Sign In</a>
-      <a href="#features" class="btn-outline-lg">See what's included</a>
-    </div>
-  </div>
-</section>
-
-<section class="section" id="features">
-  <div class="wrap">
-    <div class="section-head">
-      <h2>Everything the schedule already needed</h2>
-      <p>No rigid shift slots forcing your data into a shape it doesn't fit. Type it the way you already write it.</p>
-    </div>
-    <div class="feature-grid">
-      <div class="feature-card">
-        <div class="feature-icon">🗓️</div>
-        <h3>Schedule Board</h3>
-        <p>A free-text Working / Day Off list per home, per day — Week view for quick edits, Month view for the page that goes on the wall.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">☀️</div>
-        <h3>Today's Board</h3>
-        <p>Today's coverage at a glance, reminders with due times, and staff birthdays — everything that matters this shift, one screen.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">👥</div>
-        <h3>Staff Directory</h3>
-        <p>Names, roles, contact info, and notes for every caregiver and reliever — kept in one place instead of your head.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-icon">💬</div>
-        <h3>Ask Tello</h3>
-        <p>An AI copilot grounded in your actual schedule — ask who's free, what's uncovered, or draft an interview question set.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="cta-band">
-  <div class="wrap">
-    <h2>Stop keeping the schedule in your head.</h2>
-    <p>Sign in and set up your homes in a few minutes.</p>
-    <a href="/app/" class="btn-cta-lg">Sign In to Tello Staff</a>
-  </div>
-</section>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <div class="footer-grid">
-      <div class="footer-col">
-        <a href="/" class="logo">Tello <span>Staff</span></a>
-        <p style="margin-top: 14px; font-size: 14px;">Day-to-day staffing for residential care homes.</p>
-      </div>
-      <div class="footer-col">
-        <h4>Product</h4>
-        <a href="/#features">Features</a>
-        <a href="/app/">Sign In</a>
-        <a href="https://title22.app">Title22 — staff files &amp; compliance</a>
-      </div>
-      <div class="footer-col">
-        <h4>Company</h4>
-        <a href="/about.html">About</a>
-        <a href="/privacy.html">Privacy Policy</a>
-        <a href="/terms.html">Terms of Service</a>
-      </div>
-    </div>
-    <div class="footer-bottom">
-      <span>© 2026 Tello Staff. All rights reserved.</span>
-      <span>Built for one care home operator, and anyone else who needs it.</span>
-    </div>
   </div>
 </footer>
 
