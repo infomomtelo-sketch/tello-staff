@@ -229,6 +229,26 @@
   .price-small a{color:var(--gold);font-weight:700;text-decoration:none;padding:6px 2px}
   .price-small a:hover{text-decoration:underline;text-underline-offset:3px}
 
+
+  /* ---------- Products (family shelf) ---------- */
+  .family{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+  .family-card{
+    background:rgba(255,255,255,.03);
+    border:1px solid var(--line-soft);
+    border-radius:var(--radius);padding:26px 24px;
+    display:flex;flex-direction:column;gap:8px;
+  }
+  .family-card.here{border-color:rgba(232,193,92,.5);background:var(--gold-soft)}
+  .family-card h3{margin:0;font-size:1.22rem;font-weight:800;letter-spacing:-.015em}
+  .family-card p{margin:0;color:var(--muted);font-weight:600;line-height:1.55}
+  .family-card .family-door{margin-top:auto;padding-top:14px}
+  .family-card .family-door a{color:var(--gold);font-weight:700;text-decoration:none;padding:6px 2px}
+  .family-card .family-door a:hover{text-decoration:underline;text-underline-offset:3px}
+  .family-status{color:var(--gold);font-weight:700}
+  .family-soon{color:var(--muted-2);font-weight:700}
+  @media (max-width:920px){.family{grid-template-columns:1fr 1fr}}
+  @media (max-width:640px){.family{grid-template-columns:1fr}}
+
   /* ---------- Start steps ---------- */
   .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;list-style:none;margin:0;padding:0}
   .step{
@@ -302,6 +322,7 @@
     <nav class="main" aria-label="Main">
       <a class="nav-hide" href="#features">Features</a>
       <a class="nav-hide" href="#price">Price</a>
+      <a class="nav-hide" href="#products">Products</a>
       <a href="https://title-22.com/">Title22</a>
       <a href="/about.html">About</a>
     </nav>
@@ -422,6 +443,43 @@
     </div>
   </section>
 
+
+  <!-- Products -->
+  <section class="section" id="products" style="padding-top:0">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Products</h2>
+        <p class="section-sub">Each one stands alone. Add the others when you need them.</p>
+      </div>
+
+      <div class="family">
+        <article class="family-card">
+          <h3>Title22</h3>
+          <p>Compliance. Training. Certificates.</p>
+          <p class="family-door"><a href="https://title-22.com/">Open Title22</a></p>
+        </article>
+
+        <article class="family-card">
+          <h3>Resident Binder</h3>
+          <p>MAR. ADL.</p>
+          <p class="family-door"><a href="https://title-22.com/pricing/">Open Resident Binder</a></p>
+        </article>
+
+        <article class="family-card here">
+          <h3>Tello Staff</h3>
+          <p>Schedule. Clock-in. Hours.</p>
+          <p class="family-door"><span class="family-status">You are here</span></p>
+        </article>
+
+        <article class="family-card">
+          <h3>CareMiles</h3>
+          <p>Mileage. Expenses.</p>
+          <p class="family-door"><span class="family-soon">Available soon</span></p>
+        </article>
+      </div>
+    </div>
+  </section>
+
   <!-- Start -->
   <section class="section" style="padding-top:0">
     <div class="wrap">
@@ -462,6 +520,7 @@
     <nav class="footer-links" aria-label="Footer">
       <a href="#features">Features</a>
       <a href="#price">Price</a>
+      <a href="#products">Products</a>
       <a href="/app/">Sign In</a>
       <a href="/about.html">About</a>
       <a href="/privacy.html">Privacy</a>
