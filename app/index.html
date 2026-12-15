@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#1a3a2e" />
 <meta name="color-scheme" content="dark" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -72,6 +72,7 @@
   /* ---------- Auth screen ---------- */
   .auth-screen {
     min-height: 100vh;
+    min-height: 100dvh;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -149,6 +150,8 @@
     font-size: 12px;
     color: var(--danger-text);
   }
+  .auth-terms { margin-top: 14px; text-align: center; font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+  .auth-terms a { color: var(--text-muted); }
   .auth-footer-links { margin-top: 20px; text-align: center; font-size: 12px; }
   .auth-footer-links a { color: var(--text-muted); text-decoration: none; }
   .auth-footer-links a:hover { color: var(--accent); }
@@ -765,8 +768,14 @@
   .photo-overlay img { max-width: 100%; max-height: 70vh; border-radius: 12px; }
   .photo-overlay .photo-cap { color: #fff; font-size: 14px; text-align: center; max-width: 480px; }
 
+  @page { size: landscape; margin: 10mm; }
   @media print {
     body { background: #fff; }
+    .grid-wrap { overflow: visible !important; }
+    table.schedule-grid, table.month-grid { min-width: 0 !important; width: 100% !important; }
+    .month-grid td { height: auto !important; }
+    .day-input { height: auto !important; min-height: 0 !important; overflow: visible !important; font-size: 11px !important; }
+    .reliever-pool-title { display: none !important; }
     .no-print { display: none !important; }
     .print-only { display: block; }
     .print-title { margin-bottom: 12px; }
@@ -785,6 +794,9 @@
     .app-main { padding-bottom: 0; }
     html, body, .app, .app-scroll { height: auto !important; overflow: visible !important; }
   }
+  /* 16px on every form control stops iOS Safari auto-zooming on focus. */
+  input, select, textarea { font-size: 16px !important; }
+  input.just-saved, select.just-saved, textarea.just-saved { outline: 2px solid #6bd39a !important; transition: outline-color 0.4s ease-out; }
   /* Voice typing: one floating mic that fills whichever text box is focused. */
   .voice-mic { position: fixed; right: 16px; bottom: 84px; z-index: 400; width: 52px; height: 52px; border-radius: 50%; border: none; background: var(--accent); color: var(--accent-contrast); font-size: 24px; line-height: 1; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.35); display: none; align-items: center; justify-content: center; }
   .voice-mic.show { display: flex; }
@@ -809,7 +821,18 @@
       <input type="password" name="password" placeholder="Password" required autocomplete="current-password" minlength="6" />
       <button type="submit" class="btn-primary full">Sign In</button>
     </form>
-    <button class="link-btn" data-action="forgot-password">Forgot password?</button>
+    <div id="signupTerms" class="auth-terms" style="display:none">
+      Free 30 days. Then $10/mo per home.<br>
+      By creating an account you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>.
+    </div>
+    <button class="link-btn" data-action="forgot-password" id="forgotBtn">Forgot password?</button>
+    <button class="link-btn" data-action="resend-confirmation" id="resendBtn" style="display:none">Resend confirmation email</button>
+    <form id="recoveryForm" style="display:none; flex-direction:column; gap:12px">
+      <p style="text-align:center; margin:0">Set a new password</p>
+      <input type="password" name="newPassword" placeholder="New password" required autocomplete="new-password" minlength="6" />
+      <input type="password" name="confirmPassword" placeholder="Type it again" required autocomplete="new-password" minlength="6" />
+      <button type="submit" class="btn-primary full">Set New Password</button>
+    </form>
     <div id="authMsg" class="auth-msg"></div>
     <div id="configWarning" class="config-warning" style="display:none">
       Supabase anon key is not configured yet. Open app/index.html and set
@@ -908,12 +931,14 @@
 <script>
 // ============================================================================
 // CONFIG — fill in SUPABASE_ANON_KEY (Project Settings → API) before deploying.
-// REDIRECT_URL must stay the exact Cloudflare Pages production URL, since it
-// also has to be listed in Supabase → Authentication → URL Configuration.
+// REDIRECT_URL is the public production origin; it also has to be listed in
+// Supabase → Authentication → URL Configuration (add https://staff.tello.live/app/
+// there before this ships, or auth emails will fall back to the Site URL).
 // ============================================================================
 const SUPABASE_URL = 'https://nwlhsshvqmbhemhxcran.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im53bGhzc2h2cW1iaGVtaHhjcmFuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk5OTEzOTIsImV4cCI6MjA5NTU2NzM5Mn0.2yASMx57IUNjEW8bMs8FwXnIz4cLsE1ftqD35QAOqE8';
-const REDIRECT_URL = 'https://carehome-application-form.pages.dev/app/';
+const PUBLIC_ORIGIN = 'https://staff.tello.live';
+const REDIRECT_URL = PUBLIC_ORIGIN + '/app/';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true },
@@ -961,6 +986,10 @@ const state = {
   timeError: '',
   shareLinks: [],
   requests: [],
+  passwordRecovery: false,
+  configLoadFailed: false,
+  creatingShare: {},
+  addEntryOpen: false,
 };
 
 const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -1081,10 +1110,13 @@ function monthGridWeeks(year, monthIndex) {
   return weeks;
 }
 
+// First-run seed for a brand-new account only (no config row yet): ONE home
+// whose name tells the admin to rename it, and no relievers. Existing
+// accounts never pass through here with saved data — see loadConfig.
 function defaultConfig() {
   return {
-    homes: Array.from({ length: 8 }, (_, i) => ({ id: crypto.randomUUID(), name: `Home ${i + 1}` })),
-    relievers: Array.from({ length: 11 }, (_, i) => ({ id: crypto.randomUUID(), name: `Reliever ${i + 1}` })),
+    homes: [{ id: crypto.randomUUID(), name: 'Rename this home' }],
+    relievers: [],
   };
 }
 
@@ -1111,7 +1143,10 @@ async function handleSignUp(email, password) {
     options: { emailRedirectTo: REDIRECT_URL },
   });
   if (error) showAuthError(error.message);
-  else showAuthMessage('Check your email to confirm your account.');
+  else {
+    showAuthMessage('Check your email to confirm your account.');
+    document.getElementById('resendBtn').style.display = 'block';
+  }
 }
 
 async function handleForgotPassword(email) {
@@ -1121,8 +1156,38 @@ async function handleForgotPassword(email) {
   else showAuthMessage('Password reset email sent.');
 }
 
+async function handleResendConfirmation(email) {
+  if (!email) { showAuthError('Enter your email above first.'); return; }
+  const { error } = await sb.auth.resend({
+    type: 'signup', email,
+    options: { emailRedirectTo: REDIRECT_URL },
+  });
+  if (error) showAuthError(error.message);
+  else showAuthMessage('Confirmation email sent again. Check your inbox.');
+}
+
+async function handleRecoverySubmit(form) {
+  const fd = new FormData(form);
+  const password = fd.get('newPassword');
+  if (!password || password.length < 6) { showAuthError('Use at least 6 characters.'); return; }
+  if (password !== fd.get('confirmPassword')) { showAuthError('The two passwords do not match.'); return; }
+  showAuthMessage('Saving your new password…');
+  const { error } = await sb.auth.updateUser({ password });
+  if (error) { showAuthError(error.message); return; }
+  state.passwordRecovery = false;
+  form.reset();
+  showAuthMessage('Password updated.');
+  const { data: { session } } = await sb.auth.getSession();
+  if (session && session.user) enterApp(session.user);
+  else showAuthScreen();
+}
+
 async function handleSignOut() {
-  await sb.auth.signOut();
+  // Flush typed-but-unsaved schedule edits while the session can still write.
+  await flushPendingDaySaves();
+  const { error } = await sb.auth.signOut();
+  showAuthScreen();
+  if (error) showAuthError(`Sign-out problem — ${error.message}`);
 }
 
 function handleAuthSubmit(form) {
@@ -1134,29 +1199,107 @@ function handleAuthSubmit(form) {
 }
 
 function renderAuth() {
+  const recovery = state.passwordRecovery;
+  document.querySelector('.auth-tabs').style.display = recovery ? 'none' : '';
+  document.getElementById('authForm').style.display = recovery ? 'none' : '';
+  document.getElementById('forgotBtn').style.display = recovery ? 'none' : '';
+  document.getElementById('recoveryForm').style.display = recovery ? 'flex' : 'none';
   document.querySelectorAll('.auth-tab').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.authMode));
   document.querySelector('#authForm button[type=submit]').textContent =
     state.authMode === 'signup' ? 'Create Account' : 'Sign In';
+  document.querySelector('#authForm input[name=password]').autocomplete =
+    state.authMode === 'signup' ? 'new-password' : 'current-password';
+  document.getElementById('signupTerms').style.display =
+    (!recovery && state.authMode === 'signup') ? 'block' : 'none';
+  document.getElementById('resendBtn').style.display =
+    (!recovery && state.authMode === 'signup') ? 'block' : 'none';
   document.getElementById('authMsg').textContent = '';
   if (SUPABASE_ANON_KEY.startsWith('PASTE_')) {
     document.getElementById('configWarning').style.display = 'block';
   }
 }
 
+function showRecoveryScreen() {
+  document.getElementById('authScreen').style.display = 'flex';
+  document.getElementById('app').style.display = 'none';
+  renderAuth();
+  showAuthMessage('Choose a new password for your account.');
+}
+
+// Wipe every trace of the signed-in account from state and DOM, so on a
+// shared device the next person never sees the previous admin's screens.
+function clearAppStateAndDom() {
+  state.tab = 'schedule';
+  state.config = { homes: [], relievers: [] };
+  state.selectedHomeId = null;
+  state.manageOpen = false;
+  state.staffPanelOpen = false;
+  state.tourStep = null;
+  state.reminders = [];
+  state.birthdays = [];
+  state.chatMessages = [];
+  state.chatSending = false;
+  state.staff = [];
+  state.clockKey = null;
+  state.clockOrigins = [];
+  state.clockCreds = {};
+  state.clockMsg = '';
+  state.clockSettings = null;
+  state.timeFrom = null;
+  state.timeTo = null;
+  state.timeEntries = [];
+  state.openAll = [];
+  state.editEntryId = null;
+  state.addEntryOpen = false;
+  state.timeError = '';
+  state.shareLinks = [];
+  state.requests = [];
+  state.configLoadFailed = false;
+  state.creatingShare = {};
+  ['view-schedule', 'view-today', 'view-time', 'view-staff', 'view-chat'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) { el.innerHTML = ''; el.classList.remove('active'); }
+  });
+  const badge = document.getElementById('timeBadge');
+  if (badge) badge.hidden = true;
+  const banner = document.getElementById('errorBanner');
+  if (banner) banner.hidden = true;
+  if (openEntriesTimer) { clearInterval(openEntriesTimer); openEntriesTimer = null; }
+}
+
 function showAuthScreen() {
   state.user = null;
   appEntered = false;
+  clearAppStateAndDom();
   document.getElementById('authScreen').style.display = 'flex';
   document.getElementById('app').style.display = 'none';
   renderAuth();
 }
 
+let openEntriesTimer = null;
 async function enterApp(user) {
+  if (appEntered && state.user && state.user.id === user.id) {
+    // Already in (e.g. password recovery finished after the session loaded):
+    // just make sure the app, not the auth card, is what is on screen.
+    document.getElementById('authScreen').style.display = 'none';
+    document.getElementById('app').style.display = '';
+    renderApp();
+    return;
+  }
+  if (state.user && state.user.id !== user.id) clearAppStateAndDom();
   state.user = user;
   document.getElementById('authScreen').style.display = 'none';
   document.getElementById('app').style.display = '';
   if (!appEntered) {
     appEntered = true;
+    // Loading state, never the previous account's screen.
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+    const loadingView = document.getElementById('view-' + state.tab);
+    if (loadingView) {
+      loadingView.classList.add('active');
+      loadingView.innerHTML = '<div class="muted" style="padding:24px 0">Loading…</div>';
+    }
     await loadConfig(user.id);
     await loadReminders();
     await loadBirthdays();
@@ -1164,7 +1307,8 @@ async function enterApp(user) {
     await loadStaff();
     await loadShareLinks();
     refreshOpenEntries();
-    setInterval(refreshOpenEntries, 60000);
+    if (openEntriesTimer) clearInterval(openEntriesTimer);
+    openEntriesTimer = setInterval(refreshOpenEntries, 60000);
     // Requests are re-fetched fresh every time Today's Board renders (see
     // renderToday), so no need to load them here too.
   }
@@ -1177,7 +1321,17 @@ async function enterApp(user) {
 // ---------------------------------------------------------------------------
 async function loadConfig(userId) {
   const { data, error } = await sb.from('tello_staff_config').select('*').eq('user_id', userId).maybeSingle();
-  if (error) { console.error(error); showErrorBanner(`Couldn't load your homes and reliever setup — ${error.message}`); }
+  if (error) {
+    // A failed READ must never fall into the new-account branch: seeding and
+    // saving defaults here would overwrite the real homes/relievers (and
+    // their IDs) if the write then succeeded. Stop, change nothing.
+    console.error(error);
+    state.configLoadFailed = true;
+    state.config = { homes: [], relievers: [] };
+    showErrorBanner(`Couldn't load your homes and reliever setup — ${error.message}. Nothing was changed. Reload the page to try again.`);
+    clearTimeout(errorBannerTimer); // keep this one up until reload/dismiss
+    return;
+  }
   state.clockSettings = mergeClockSettings(data && data.clock_settings);
   state.clockKey = (data && data.clock_key) || null;
   state.clockOrigins = Array.isArray(data && data.clock_allowed_origins) ? data.clock_allowed_origins : [];
@@ -1187,7 +1341,10 @@ async function loadConfig(userId) {
       relievers: (data.relievers && data.relievers.length) ? data.relievers : defaultConfig().relievers,
     };
   } else {
+    // Brand-new account (read succeeded, no row): seed one home to rename,
+    // zero relievers, and open Manage so the rename field is right there.
     state.config = defaultConfig();
+    state.manageOpen = true;
     await saveConfig();
   }
   if (state.config.homes.length && !state.config.homes.some((h) => h.id === state.selectedHomeId)) {
@@ -1196,6 +1353,10 @@ async function loadConfig(userId) {
 }
 
 async function saveConfig() {
+  if (state.configLoadFailed) {
+    showErrorBanner('Your setup did not load, so nothing was saved. Reload the page first.');
+    return;
+  }
   const { error } = await sb.from('tello_staff_config').upsert({
     user_id: state.user.id,
     homes: state.config.homes,
@@ -1264,15 +1425,15 @@ function formatWorkingWithTimes(workingText) {
     .join(', ');
 }
 
-// The DOM inputs are the live source of truth while typing (no in-memory
-// mirror needed) — on save we read both sibling fields for the same
-// entity/date so editing one never clobbers the other.
+// [save-queue:start]
+// Values are captured at INPUT time, not re-read from the DOM when the
+// debounce fires. Typing then switching tab/home/week within 500ms used to
+// upsert blank Working + Day Off because the boxes no longer existed —
+// typed text lost, and a previously saved day blanked. Now the pending
+// entry carries both field values (captured together, so editing one never
+// clobbers the other) plus the user id, and navigation flushes it first.
 const saveDayTimers = {};
-function queueSaveDay(entity, entityId, dateStr) {
-  const key = `${entity}:${entityId}:${dateStr}`;
-  clearTimeout(saveDayTimers[key]);
-  saveDayTimers[key] = setTimeout(() => saveDay(entity, entityId, dateStr), 500);
-}
+const pendingDaySaves = {};
 
 function dayFieldEl(entity, entityId, dateStr, field) {
   return document.querySelector(
@@ -1280,24 +1441,53 @@ function dayFieldEl(entity, entityId, dateStr, field) {
   );
 }
 
-async function saveDay(entity, entityId, dateStr) {
+function queueSaveDay(entity, entityId, dateStr) {
+  const key = `${entity}:${entityId}:${dateStr}`;
   const workingEl = dayFieldEl(entity, entityId, dateStr, 'working');
   const dayOffEl = dayFieldEl(entity, entityId, dateStr, 'day_off');
-  const workingText = workingEl ? workingEl.value : '';
+  const prev = pendingDaySaves[key];
+  pendingDaySaves[key] = {
+    entity, entityId, dateStr,
+    userId: state.user ? state.user.id : (prev ? prev.userId : null),
+    // A field missing from the DOM (reliever rows have no Day Off box) keeps
+    // its previously captured value instead of becoming blank.
+    working: workingEl ? workingEl.value : (prev ? prev.working : ''),
+    day_off: dayOffEl ? dayOffEl.value : (prev ? prev.day_off : ''),
+  };
+  clearTimeout(saveDayTimers[key]);
+  saveDayTimers[key] = setTimeout(() => { flushDaySave(key); }, 500);
+}
+
+async function flushDaySave(key) {
+  const pending = pendingDaySaves[key];
+  if (!pending) return;
+  delete pendingDaySaves[key];
+  clearTimeout(saveDayTimers[key]);
+  delete saveDayTimers[key];
+  await saveDay(pending);
+}
+
+async function flushPendingDaySaves() {
+  await Promise.all(Object.keys(pendingDaySaves).map((key) => flushDaySave(key)));
+}
+
+async function saveDay(pending) {
+  if (!pending.userId) return; // signed out before capture; nothing safe to write
   const { error } = await sb.from('tello_staff_schedule_days').upsert({
-    user_id: state.user.id,
-    entity_kind: entity,
-    entity_id: entityId,
-    date: dateStr,
-    working: workingText,
-    day_off: dayOffEl ? dayOffEl.value : '',
-    working_shifts: computeWorkingShifts(workingText),
+    user_id: pending.userId,
+    entity_kind: pending.entity,
+    entity_id: pending.entityId,
+    date: pending.dateStr,
+    working: pending.working,
+    day_off: pending.day_off,
+    working_shifts: computeWorkingShifts(pending.working),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'user_id,entity_kind,entity_id,date' });
   if (error) { console.error(error); showErrorBanner(`Couldn't save that day's schedule — ${error.message}`); return; }
-  flashSaved(workingEl);
-  flashSaved(dayOffEl);
+  flashSaved(dayFieldEl(pending.entity, pending.entityId, pending.dateStr, 'working'));
+  flashSaved(dayFieldEl(pending.entity, pending.entityId, pending.dateStr, 'day_off'));
 }
+// [save-queue:end]
 
 // A textarea looks identical whether the last edit actually reached
 // Supabase or silently failed — typing doesn't change, only a failed save
@@ -1372,7 +1562,7 @@ async function requestDaySuggestion(dateStr) {
     const context = await buildDaySuggestionContext(dateStr);
     const res = await fetch('/api/suggest-day', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await aiAuthHeaders(),
       body: JSON.stringify({ date: dateStr, homeIds, context }),
     });
     const data = await res.json();
@@ -1527,7 +1717,7 @@ async function requestMonthFill(monthDate) {
 
       const res = await fetch('/api/suggest-month', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await aiAuthHeaders(),
         body: JSON.stringify({ homeId: home.id, homeName: home.name, monthLabel, dates: allDates, existingDays, context }),
       });
       const data = await res.json();
@@ -1621,9 +1811,10 @@ async function loadReminders() {
 async function addReminder(title, note, dueTime) {
   const { error } = await sb.from('tello_staff_reminders')
     .insert({ user_id: state.user.id, title, note: note || null, due_time: dueTime || null });
-  if (error) { console.error(error); showErrorBanner(`Couldn't save that reminder — ${error.message}`); }
+  if (error) { console.error(error); showErrorBanner(`Couldn't save that reminder — ${error.message}`); return false; }
   await loadReminders();
   renderToday();
+  return true;
 }
 
 async function toggleReminder(id, done) {
@@ -1653,9 +1844,10 @@ async function loadBirthdays() {
 async function addBirthday(name, month, day) {
   const { error } = await sb.from('tello_staff_birthdays')
     .insert({ user_id: state.user.id, name, bday_month: month, bday_day: day });
-  if (error) { console.error(error); showErrorBanner(`Couldn't save that birthday — ${error.message}`); }
+  if (error) { console.error(error); showErrorBanner(`Couldn't save that birthday — ${error.message}`); return false; }
   await loadBirthdays();
   renderToday();
+  return true;
 }
 
 async function deleteBirthday(id) {
@@ -1744,7 +1936,7 @@ async function sendChatMessage(text) {
     const context = await buildScheduleContext();
     const res = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await aiAuthHeaders(),
       body: JSON.stringify({
         messages: state.chatMessages.map((m) => ({ role: m.role, content: m.content })),
         context,
@@ -1786,20 +1978,41 @@ async function loadStaff() {
 async function addStaffMember(name, role, contact, homeId) {
   const { error } = await sb.from('tello_staff_members')
     .insert({ user_id: state.user.id, name, role: role || null, contact: contact || null, home_id: homeId || null });
-  if (error) { console.error(error); showErrorBanner(`Couldn't add that staff member — ${error.message}`); }
+  if (error) {
+    // Keep the typed form on screen; the caller only resets after success.
+    console.error(error);
+    showErrorBanner(`Couldn't add that staff member — ${error.message}`);
+    return false;
+  }
   await loadStaff();
   renderStaff();
+  return true;
 }
 
-async function updateStaffField(id, field, value) {
+async function updateStaffField(id, field, value, el) {
+  const member = state.staff.find((m) => m.id === id);
+  if (field === 'name' && !String(value || '').trim()) {
+    showErrorBanner('Name cannot be empty — the old name was kept.');
+    if (el && member) el.value = member.name;
+    return;
+  }
   const { error } = await sb.from('tello_staff_members')
     .update({ [field]: value || null, updated_at: new Date().toISOString() })
     .eq('id', id);
-  if (error) { console.error(error); showErrorBanner(`Couldn't save that staff change — ${error.message}`); }
+  if (error) {
+    console.error(error);
+    showErrorBanner(`Couldn't save that staff change — ${error.message}`);
+    await loadStaff();
+    renderStaff(); // screen goes back to what the database actually holds
+    return;
+  }
+  if (member) member[field] = value || null;
+  flashSaved(el);
 }
 
 async function deleteStaffMember(id) {
-  if (!window.confirm('Remove this staff member? This cannot be undone.')) return;
+  if (!window.confirm('Remove this staff member? Their My-Shift link stops working. This cannot be undone.')) return;
+  if (!await revokeLinksFor({ staffId: id })) return;
   const { error } = await sb.from('tello_staff_members').delete().eq('id', id);
   if (error) { console.error(error); showErrorBanner(`Couldn't remove that staff member — ${error.message}`); }
   await loadStaff();
@@ -1815,26 +2028,82 @@ async function loadShareLinks() {
   state.shareLinks = data || [];
 }
 
-async function createShareLink(homeId) {
-  const token = crypto.randomUUID().replace(/-/g, '');
-  const { error } = await sb.from('tello_staff_share_links')
-    .insert({ user_id: state.user.id, home_id: homeId, token });
-  if (error) { console.error(error); showErrorBanner(`Couldn't create that share link — ${error.message}`); return; }
-  await loadShareLinks();
-  renderApp();
+// Revoke every still-active link for one home or one staff member.
+// Returns false (and banners) if the revoke failed, so callers stop instead
+// of leaving a live token nobody can see.
+async function revokeLinksFor({ homeId = null, staffId = null }) {
+  let query = sb.from('tello_staff_share_links')
+    .update({ revoked_at: new Date().toISOString() })
+    .eq('user_id', state.user.id)
+    .is('revoked_at', null);
+  query = homeId ? query.eq('home_id', homeId) : query.eq('staff_id', staffId);
+  const { error } = await query;
+  if (error) { console.error(error); showErrorBanner(`Couldn't revoke the old link — ${error.message}`); return false; }
+  return true;
+}
+
+async function createShareLink(homeId, btn) {
+  const key = `home:${homeId}`;
+  if (state.creatingShare[key]) return;
+  state.creatingShare[key] = true;
+  if (btn) btn.disabled = true;
+  try {
+    // One active token per home: kill any existing link first, so a hidden
+    // second token can never survive a later revoke of the visible one.
+    if (!await revokeLinksFor({ homeId })) return;
+    const token = crypto.randomUUID().replace(/-/g, '');
+    const { error } = await sb.from('tello_staff_share_links')
+      .insert({ user_id: state.user.id, home_id: homeId, token });
+    if (error) { console.error(error); showErrorBanner(`Couldn't create that share link — ${error.message}`); return; }
+  } finally {
+    delete state.creatingShare[key];
+    await loadShareLinks();
+    renderApp();
+  }
 }
 
 // A staff member's personal, no-login "where + what time do I work" link —
 // same table and revoke/copy mechanics as the per-home links above, just
 // keyed by staff_id instead of home_id (exactly one of the two is ever set;
 // see the check constraint in schema.sql).
-async function createStaffShareLink(staffId) {
-  const token = crypto.randomUUID().replace(/-/g, '');
-  const { error } = await sb.from('tello_staff_share_links')
-    .insert({ user_id: state.user.id, staff_id: staffId, token });
-  if (error) { console.error(error); showErrorBanner(`Couldn't create that My-Shift link — ${error.message}`); return; }
+async function createStaffShareLink(staffId, btn) {
+  const key = `staff:${staffId}`;
+  if (state.creatingShare[key]) return;
+  state.creatingShare[key] = true;
+  if (btn) btn.disabled = true;
+  try {
+    if (!await revokeLinksFor({ staffId })) return;
+    const token = crypto.randomUUID().replace(/-/g, '');
+    const { error } = await sb.from('tello_staff_share_links')
+      .insert({ user_id: state.user.id, staff_id: staffId, token });
+    if (error) { console.error(error); showErrorBanner(`Couldn't create that My-Shift link — ${error.message}`); return; }
+  } finally {
+    delete state.creatingShare[key];
+    await loadShareLinks();
+    renderApp();
+  }
+}
+
+async function removeHome(id) {
+  const home = state.config.homes.find((h) => h.id === id);
+  if (!home) return;
+  if (!window.confirm(`Remove ${home.name}? Its share link stops working and staff assigned to it become unassigned. Past schedule days stay in the database but will not show. This cannot be undone.`)) return;
+  await flushPendingDaySaves();
+  if (!await revokeLinksFor({ homeId: id })) return;
+  state.config.homes = state.config.homes.filter((h) => h.id !== id);
+  await saveConfig();
   await loadShareLinks();
-  renderApp();
+  renderSchedule();
+}
+
+async function removeReliever(id) {
+  const rel = state.config.relievers.find((r) => r.id === id);
+  if (!rel) return;
+  if (!window.confirm(`Remove ${rel.name} from the reliever pool? This cannot be undone.`)) return;
+  await flushPendingDaySaves();
+  state.config.relievers = state.config.relievers.filter((r) => r.id !== id);
+  await saveConfig();
+  renderSchedule();
 }
 
 async function revokeShareLink(id) {
@@ -1847,7 +2116,7 @@ async function revokeShareLink(id) {
 }
 
 function copyShareLink(token, path) {
-  const url = `${location.origin}${path || '/share.html'}?token=${token}`;
+  const url = `${PUBLIC_ORIGIN}${path || '/share.html'}?token=${token}`;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(url).then(
       () => window.alert('Link copied:\n' + url),
@@ -1894,6 +2163,7 @@ function renderApp() {
 // Render — Schedule board
 // ---------------------------------------------------------------------------
 async function renderSchedule() {
+  await flushPendingDaySaves();
   if (state.config.homes.length && !state.config.homes.some((h) => h.id === state.selectedHomeId)) {
     state.selectedHomeId = state.config.homes[0].id;
   }
@@ -1986,7 +2256,7 @@ async function renderSchedule() {
                 ${link
                   ? `<button class="btn-outline small" data-action="copy-share-link" data-token="${esc(link.token)}">📋 Copy Link</button>
                      <button class="btn-remove" data-action="revoke-share-link" data-id="${link.id}">Revoke</button>`
-                  : `<button class="btn-outline small" data-action="create-share-link" data-home="${h.id}">🔗 Create Link</button>`}
+                  : `<button class="btn-outline small" data-action="create-share-link" data-home="${h.id}" ${state.creatingShare[`home:${h.id}`] ? 'disabled' : ''}>🔗 Create Link</button>`}
               </div>`;
           }).join('')}
         </div>
@@ -2040,6 +2310,7 @@ async function renderSchedule() {
     <div class="print-only print-title">
       <h2>${esc(state.scheduleView === 'day' ? 'All Homes' : (home ? home.name : 'Tello Staff'))}</h2>
       <div>${periodLabel}</div>
+      <div>Printed ${esc(new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</div>
     </div>
     ${(home && state.scheduleView !== 'day') ? `
       <div class="assigned-staff-strip no-print">
@@ -2052,7 +2323,7 @@ async function renderSchedule() {
     ${suggestBarHtml()}
     ${monthFillBarHtml()}
     ${gridHtml}
-    <h3 class="section-title">Reliever Pool — This Week</h3>
+    <h3 class="section-title reliever-pool-title no-print">Reliever Pool — This Week</h3>
     <div class="grid-wrap no-print">
       <table class="schedule-grid" id="relieversTable">
         <thead><tr><th class="row-head">Reliever</th>${relieverDayHeaders}</tr></thead>
@@ -2358,12 +2629,6 @@ async function renderToday() {
   document.getElementById('view-today').innerHTML = `
     <div class="today-date">${fmtLong(now)}</div>
 
-    <section class="card quote-card">
-      <div class="quote-mark">"</div>
-      <p class="quote-text">${esc(quote.text)}</p>
-      <div class="quote-author">— ${esc(quote.author)}</div>
-    </section>
-
     <section class="card">
       <h3>Shift Summary</h3>
       ${shiftRows}
@@ -2392,6 +2657,12 @@ async function renderToday() {
         <button type="submit" class="btn-primary">+ Add</button>
       </form>
       <div class="list">${renderBirthdays(now)}</div>
+    </section>
+
+    <section class="card quote-card">
+      <div class="quote-mark">"</div>
+      <p class="quote-text">${esc(quote.text)}</p>
+      <div class="quote-author">— ${esc(quote.author)}</div>
     </section>
   `;
 }
@@ -2524,7 +2795,7 @@ function renderStaff() {
               ${staffLink
                 ? `<button class="btn-outline small" data-action="copy-share-link" data-token="${esc(staffLink.token)}" data-path="/my-shift.html">📋 Copy My-Shift Link</button>
                    <button class="btn-remove" data-action="revoke-share-link" data-id="${staffLink.id}">Revoke</button>`
-                : `<button class="btn-outline small" data-action="create-staff-share-link" data-staff="${m.id}">🔗 Create My-Shift Link</button>`}
+                : `<button class="btn-outline small" data-action="create-staff-share-link" data-staff="${m.id}" ${state.creatingShare[`staff:${m.id}`] ? 'disabled' : ''}>🔗 Create My-Shift Link</button>`}
             </div>
             <button class="btn-remove" data-action="staff-delete" data-id="${m.id}">✕ Remove</button>
           </div>
@@ -2741,20 +3012,108 @@ async function saveEntryAdjustment(id, inVal, outVal, note) {
   if (state.clockKey) { await loadClockCreds(); renderTime(); }
 }
 
+// Admin-added entry for a shift with no punch row at all (never clocked
+// in, or blocked at the door). Same table/shape as a punch; originals stay
+// null and the row is marked adjusted with the mandatory reason, so staff
+// see "Adjusted by admin" and payroll sees why. No photo/distance/breaks —
+// nothing was punched, so nothing is invented.
+function addEntryHtml() {
+  if (!state.staff.length) {
+    return `<div class="time-edit no-print"><div class="time-sub">Add staff in the Staff tab first.</div>
+      <div class="time-edit-actions"><button class="btn-outline" data-action="time-add-cancel">Close</button></div></div>`;
+  }
+  const staffOptions = state.staff.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  const homeOptions = `<option value="">Home not matched</option>` + state.config.homes
+    .map((h) => `<option value="${h.id}">${esc(h.name)}</option>`).join('');
+  return `
+    <form data-form="time-add" class="time-edit no-print">
+      <label>Staff <select class="time-select" name="staff_id" required>${staffOptions}</select></label>
+      <label>Home <select class="time-select" name="home_id">${homeOptions}</select></label>
+      <label>Clock in <input type="datetime-local" name="clock_in" required /></label>
+      <label>Clock out <input type="datetime-local" name="clock_out" required /></label>
+      <label>Reason (kept on the record) <input type="text" name="reason" maxlength="260" required placeholder="e.g. forgot to clock in; confirmed with staff" /></label>
+      <div class="time-edit-actions">
+        <button type="submit" class="btn-primary">Save entry</button>
+        <button type="button" class="btn-outline" data-action="time-add-cancel">Cancel</button>
+      </div>
+      <div class="time-sub">Times are in ${esc(clockTz().replace('_', ' '))} time. Breaks are not recorded on an added entry — note any unpaid break in the reason.</div>
+    </form>`;
+}
+
+async function addTimeEntry(form) {
+  const fd = new FormData(form);
+  const member = state.staff.find((m) => m.id === fd.get('staff_id'));
+  const home = state.config.homes.find((h) => h.id === fd.get('home_id'));
+  const inAt = fromLocalInput(fd.get('clock_in'));
+  const outAt = fromLocalInput(fd.get('clock_out'));
+  const reason = String(fd.get('reason') || '').trim();
+  if (!member) { alert('Pick a staff member.'); return; }
+  if (!inAt) { alert('Enter a valid clock-in time.'); return; }
+  if (!outAt) { alert('Enter a valid clock-out time.'); return; }
+  if (outAt <= inAt) { alert('Clock-out must be after clock-in.'); return; }
+  if (outAt.getTime() > Date.now() + 5 * 60000) { alert('Clock-out cannot be in the future.'); return; }
+  if (!reason) { alert('Add a short reason so the entry is on record.'); return; }
+  const { error } = await sb.from('tello_staff_clock_entries').insert({
+    user_id: state.user.id,
+    staff_id: member.id,
+    staff_name: member.name,
+    home_name: home ? home.name : null,
+    clock_in: inAt.toISOString(),
+    clock_out: outAt.toISOString(),
+    breaks: [],
+    orig_clock_in: null,
+    orig_clock_out: null,
+    adjusted_at: new Date().toISOString(),
+    adjusted_note: `Added by admin: ${reason}`.slice(0, 300),
+  });
+  if (error) { console.error(error); alert('Could not save: ' + error.message); return; }
+  state.addEntryOpen = false;
+  await refreshOpenEntries();
+  await loadTimeRange();
+  renderTime();
+}
+
 function csvCell(v) {
   let t = String(v ?? '');
   if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; // stop spreadsheet formula injection
   return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
-function exportTimesheetCsv() {
+// YYYY-MM-DD HH:MM in the account timezone — unambiguous for payroll,
+// including overnight clock-outs and the original-punch columns.
+function fmtDateTime(iso) {
+  const p = tzParts(new Date(iso), clockTz());
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}`;
+}
+
+async function exportTimesheetCsv() {
   const now = Date.now();
-  const rows = [['Staff', 'Home', 'Date', 'Clock in', 'Clock out', 'Unpaid break (min)', 'Break over allowed (min)', 'Paid-break overage to review (min)', 'Hours worked', 'Adjusted', 'Adjustment reason', 'Original clock in', 'Original clock out']];
+  const openRows = state.timeEntries.filter((e) => !e.clock_out);
+  if (openRows.length && !window.confirm(
+    `${openRows.length} ${openRows.length === 1 ? 'person is' : 'people are'} still clocked in in this range. ` +
+    'Their hours below run to right now and the row says STILL OPEN. Export anyway?')) return;
+  // Employee numbers live in the clock credentials; load fresh so the
+  // column is filled even if the settings card was never opened. If that
+  // table is not set up, the column simply exports blank.
+  await loadClockCreds();
+  const empNoOf = (e) => (state.clockCreds[e.staff_id] && state.clockCreds[e.staff_id].emp_no) || '';
+  const rows = [['Staff', 'Employee #', 'Home', 'Date', 'Clock in', 'Clock out', 'Unpaid break (min)', 'Break over allowed (min)', 'Paid-break overage to review (min)', 'Hours worked', 'Adjusted', 'Adjustment reason', 'Original clock in', 'Original clock out', 'In distance (m)', 'Out distance (m)', 'Photo in', 'Photo out']];
+  const totals = new Map(); // staff_id -> { name, empNo, workedMin }
   [...state.timeEntries].sort((a, b) => a.staff_name.localeCompare(b.staff_name) || a.clock_in.localeCompare(b.clock_in)).forEach((e) => {
     const st = entryStats(e, now);
-    rows.push([e.staff_name, e.home_name || '', dayStrIn(e.clock_in), fmtT(e.clock_in), e.clock_out ? fmtT(e.clock_out) : 'STILL OPEN',
+    rows.push([e.staff_name, empNoOf(e), e.home_name || '', dayStrIn(e.clock_in), fmtDateTime(e.clock_in), e.clock_out ? fmtDateTime(e.clock_out) : 'STILL OPEN',
       Math.round(st.unpaid), Math.round(st.over), Math.round(st.paidOver), (st.worked / 60).toFixed(2),
       e.adjusted_at ? 'Yes' : 'No', e.adjusted_note || '',
-      e.orig_clock_in ? fmtT(e.orig_clock_in) : '', e.orig_clock_out ? fmtT(e.orig_clock_out) : '']);
+      e.orig_clock_in ? fmtDateTime(e.orig_clock_in) : '', e.orig_clock_out ? fmtDateTime(e.orig_clock_out) : '',
+      e.in_distance_m != null ? Math.round(e.in_distance_m) : '', e.out_distance_m != null ? Math.round(e.out_distance_m) : '',
+      e.in_photo ? 'Y' : 'N', e.out_photo ? 'Y' : 'N']);
+    const t = totals.get(e.staff_id) || { name: e.staff_name, empNo: empNoOf(e), workedMin: 0 };
+    t.workedMin += st.worked;
+    totals.set(e.staff_id, t);
+  });
+  // One TOTAL row per person for the exported period, after the detail rows.
+  [...totals.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((t) => {
+    rows.push([`${t.name} — TOTAL`, t.empNo, '', '', '', '', '', '', '', (t.workedMin / 60).toFixed(2), '', '', '', '', '', '', '', '']);
   });
   const csv = '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
   const a = document.createElement('a');
@@ -2829,8 +3188,8 @@ function setHomeGeoHere(id) {
 // ---------------------------------------------------------------------------
 // Time clock app: clock key, allowed websites, staff employee numbers + PINs
 // ---------------------------------------------------------------------------
-function clockUrl(kiosk) { return `${location.origin}/clock/?k=${state.clockKey}${kiosk ? '&kiosk=1' : ''}`; }
-function clockEmbedSnippet() { return '<scr' + `ipt src="${location.origin}/embed.js" data-key="${state.clockKey}" async><` + '/scr' + 'ipt>'; }
+function clockUrl(kiosk) { return `${PUBLIC_ORIGIN}/clock/?k=${state.clockKey}${kiosk ? '&kiosk=1' : ''}`; }
+function clockEmbedSnippet() { return '<scr' + `ipt src="${PUBLIC_ORIGIN}/embed.js" data-key="${state.clockKey}" async><` + '/scr' + 'ipt>'; }
 function normalizeOrigin(v) {
   let t = String(v || '').trim();
   if (!t) return null;
@@ -2851,6 +3210,11 @@ async function loadClockCreds() {
   if (error) { state.clockMsg = 'Could not load staff sign-ins (run schema_clock_v3.sql).'; return; }
   state.clockCreds = {};
   (data || []).forEach((r) => { state.clockCreds[r.staff_id] = r; });
+}
+async function aiAuthHeaders() {
+  const { data: sess } = await sb.auth.getSession();
+  const token = sess && sess.session && sess.session.access_token;
+  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 }
 async function clockAdminCall(body) {
   const { data: sess } = await sb.auth.getSession();
@@ -3021,7 +3385,7 @@ function renderTime() {
     <section class="card">
       <h3 class="no-print">Timesheets</h3>
       <div class="time-print-title"><h2 style="margin:0">Timesheets — ${esc(fmtDayLabel(state.timeFrom))} to ${esc(fmtDayLabel(state.timeTo))}</h2>
-        <div>Hours are what the time clock recorded; unpaid breaks are deducted at actual length. The employer's payroll record is the official one.</div></div>
+        <div>Hours are what the time clock recorded; unpaid breaks are deducted at actual length. The employer's payroll record is the official one. Printed ${esc(new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}.</div></div>
       <div class="time-range no-print">
         <input type="date" data-kind="time-from" value="${esc(state.timeFrom)}" />
         <input type="date" data-kind="time-to" value="${esc(state.timeTo)}" />
@@ -3034,7 +3398,10 @@ function renderTime() {
       <div class="no-print" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
         <button class="btn-primary" data-action="time-csv" ${state.timeEntries.length ? '' : 'disabled'}>⬇ Export CSV</button>
         <button class="btn-outline" data-action="print">🖨️ Print</button>
+        <button class="btn-outline" data-action="time-add-toggle">+ Add time entry</button>
       </div>
+      <div class="time-sub no-print" style="margin-top:8px">Overnight shifts count on the day they start. Times are ${esc(clockTz().replace('_', ' '))}. No rounding — exact hours. Your payroll provider computes overtime and tax.</div>
+      ${state.addEntryOpen ? addEntryHtml() : ''}
     </section>
 
     <section class="card no-print" id="timeSettings">
@@ -3086,14 +3453,19 @@ function onGlobalClick(e) {
       break;
     }
     case 'home-menu-pick':
-      state.selectedHomeId = btn.dataset.id;
-      renderSchedule();
+      flushPendingDaySaves().then(() => {
+        state.selectedHomeId = btn.dataset.id;
+        renderSchedule();
+      });
       break;
     case 'nav-tab':
-      state.tab = btn.dataset.tab;
-      renderApp();
-      if (state.tab === 'time') openTimeTab();
-      { const sc = document.getElementById('appScroll'); if (sc) sc.scrollTop = 0; }
+      flushPendingDaySaves().then(() => {
+        state.tab = btn.dataset.tab;
+        renderApp();
+        if (state.tab === 'time') openTimeTab();
+        const sc = document.getElementById('appScroll');
+        if (sc) sc.scrollTop = 0;
+      });
       break;
     case 'time-range': {
       const today = dayStrIn(Date.now());
@@ -3212,38 +3584,50 @@ function onGlobalClick(e) {
       handleSignOut();
       break;
     case 'view-week':
-      state.scheduleView = 'week';
-      clearSuggestionState();
-      clearMonthFillState();
-      renderSchedule();
+      flushPendingDaySaves().then(() => {
+        state.scheduleView = 'week';
+        clearSuggestionState();
+        clearMonthFillState();
+        renderSchedule();
+      });
       break;
     case 'view-month':
-      state.scheduleView = 'month';
-      clearSuggestionState();
-      renderSchedule();
+      flushPendingDaySaves().then(() => {
+        state.scheduleView = 'month';
+        clearSuggestionState();
+        renderSchedule();
+      });
       break;
     case 'view-day':
-      state.scheduleView = 'day';
-      clearMonthFillState();
-      renderSchedule();
+      flushPendingDaySaves().then(() => {
+        state.scheduleView = 'day';
+        clearMonthFillState();
+        renderSchedule();
+      });
       break;
     case 'prev-period':
-      if (state.scheduleView === 'week') state.weekOffset -= 1;
-      else if (state.scheduleView === 'month') { state.monthOffset -= 1; clearMonthFillState(); }
-      else { state.dayOffset -= 1; clearSuggestionState(); }
-      renderSchedule();
+      flushPendingDaySaves().then(() => {
+        if (state.scheduleView === 'week') state.weekOffset -= 1;
+        else if (state.scheduleView === 'month') { state.monthOffset -= 1; clearMonthFillState(); }
+        else { state.dayOffset -= 1; clearSuggestionState(); }
+        renderSchedule();
+      });
       break;
     case 'next-period':
-      if (state.scheduleView === 'week') state.weekOffset += 1;
-      else if (state.scheduleView === 'month') { state.monthOffset += 1; clearMonthFillState(); }
-      else { state.dayOffset += 1; clearSuggestionState(); }
-      renderSchedule();
+      flushPendingDaySaves().then(() => {
+        if (state.scheduleView === 'week') state.weekOffset += 1;
+        else if (state.scheduleView === 'month') { state.monthOffset += 1; clearMonthFillState(); }
+        else { state.dayOffset += 1; clearSuggestionState(); }
+        renderSchedule();
+      });
       break;
     case 'today-period':
-      if (state.scheduleView === 'week') state.weekOffset = 0;
-      else if (state.scheduleView === 'month') { state.monthOffset = 0; clearMonthFillState(); }
-      else { state.dayOffset = 0; clearSuggestionState(); }
-      renderSchedule();
+      flushPendingDaySaves().then(() => {
+        if (state.scheduleView === 'week') state.weekOffset = 0;
+        else if (state.scheduleView === 'month') { state.monthOffset = 0; clearMonthFillState(); }
+        else { state.dayOffset = 0; clearSuggestionState(); }
+        renderSchedule();
+      });
       break;
     case 'suggest-day':
       requestDaySuggestion(toISODate(addDays(new Date(), state.dayOffset)));
@@ -3274,9 +3658,7 @@ function onGlobalClick(e) {
       renderSchedule();
       break;
     case 'remove-home':
-      state.config.homes = state.config.homes.filter((h) => h.id !== btn.dataset.id);
-      saveConfig();
-      renderSchedule();
+      removeHome(btn.dataset.id);
       break;
     case 'add-reliever':
       state.config.relievers.push({ id: crypto.randomUUID(), name: `Reliever ${state.config.relievers.length + 1}` });
@@ -3284,9 +3666,7 @@ function onGlobalClick(e) {
       renderSchedule();
       break;
     case 'remove-reliever':
-      state.config.relievers = state.config.relievers.filter((r) => r.id !== btn.dataset.id);
-      saveConfig();
-      renderSchedule();
+      removeReliever(btn.dataset.id);
       break;
     case 'reminder-delete':
       deleteReminder(btn.dataset.id);
@@ -3300,6 +3680,17 @@ function onGlobalClick(e) {
       break;
     case 'forgot-password':
       handleForgotPassword(document.getElementById('authEmail').value.trim());
+      break;
+    case 'resend-confirmation':
+      handleResendConfirmation(document.getElementById('authEmail').value.trim());
+      break;
+    case 'time-add-toggle':
+      state.addEntryOpen = !state.addEntryOpen;
+      renderTime();
+      break;
+    case 'time-add-cancel':
+      state.addEntryOpen = false;
+      renderTime();
       break;
     case 'clear-chat':
       clearChatHistory();
@@ -3330,10 +3721,10 @@ function onGlobalClick(e) {
       finishTour();
       break;
     case 'create-share-link':
-      createShareLink(btn.dataset.home);
+      createShareLink(btn.dataset.home, btn);
       break;
     case 'create-staff-share-link':
-      createStaffShareLink(btn.dataset.staff);
+      createStaffShareLink(btn.dataset.staff, btn);
       break;
     case 'copy-share-link':
       copyShareLink(btn.dataset.token, btn.dataset.path);
@@ -3357,8 +3748,7 @@ function onGlobalSubmit(e) {
     const fd = new FormData(form);
     const title = fd.get('title').trim();
     if (!title) return;
-    addReminder(title, fd.get('note').trim(), fd.get('due_time'));
-    form.reset();
+    addReminder(title, fd.get('note').trim(), fd.get('due_time')).then((ok) => { if (ok) form.reset(); });
   } else if (form.dataset.form === 'birthday') {
     e.preventDefault();
     const fd = new FormData(form);
@@ -3366,8 +3756,7 @@ function onGlobalSubmit(e) {
     const dateVal = fd.get('date');
     if (!name || !dateVal) return;
     const [, m, d] = dateVal.split('-').map(Number);
-    addBirthday(name, m, d);
-    form.reset();
+    addBirthday(name, m, d).then((ok) => { if (ok) form.reset(); });
   } else if (form.dataset.form === 'chat') {
     e.preventDefault();
     const fd = new FormData(form);
@@ -3380,8 +3769,14 @@ function onGlobalSubmit(e) {
     const fd = new FormData(form);
     const name = fd.get('name').trim();
     if (!name) return;
-    addStaffMember(name, fd.get('role').trim(), fd.get('contact').trim(), fd.get('home_id'));
-    form.reset();
+    addStaffMember(name, fd.get('role').trim(), fd.get('contact').trim(), fd.get('home_id'))
+      .then((ok) => { if (ok) form.reset(); });
+  } else if (form.dataset.form === 'time-add') {
+    e.preventDefault();
+    addTimeEntry(form);
+  } else if (form.id === 'recoveryForm') {
+    e.preventDefault();
+    handleRecoverySubmit(form);
   } else if (form.id === 'authForm') {
     e.preventDefault();
     handleAuthSubmit(form);
@@ -3443,9 +3838,9 @@ function onGlobalChange(e) {
     else b.label = t.value.trim().slice(0, 40) || 'Break';
     saveClockSettings();
   } else if (t.dataset.kind === 'staff-field') {
-    updateStaffField(t.dataset.id, t.dataset.field, t.value.trim());
+    updateStaffField(t.dataset.id, t.dataset.field, t.value.trim(), t);
   } else if (t.dataset.kind === 'staff-home') {
-    updateStaffField(t.dataset.id, 'home_id', t.value);
+    updateStaffField(t.dataset.id, 'home_id', t.value, t);
   }
 }
 
@@ -3533,6 +3928,7 @@ async function renderTour() {
   }
   if (needsViewSwitch) state.scheduleView = step.view;
   if (needsTabSwitch || needsViewSwitch) {
+    await flushPendingDaySaves();
     if (state.tab === 'schedule') await renderSchedule();
     else if (state.tab === 'today') await renderToday();
     else if (state.tab === 'chat') renderChat();
@@ -3604,7 +4000,18 @@ function init() {
 
   initTheme();
 
-  sb.auth.onAuthStateChange((_event, session) => {
+  sb.auth.onAuthStateChange((event, session) => {
+    // A token refresh must never repaint the app mid-typing.
+    if (event === 'TOKEN_REFRESHED') return;
+    if (event === 'PASSWORD_RECOVERY') {
+      state.passwordRecovery = true;
+      if (session && session.user) state.user = session.user;
+      showRecoveryScreen();
+      return;
+    }
+    // Fires from our own updateUser during recovery; the recovery submit
+    // handler enters the app itself once the new password is saved.
+    if (event === 'USER_UPDATED' && state.passwordRecovery) return;
     if (session && session.user) enterApp(session.user);
     else showAuthScreen();
   });
