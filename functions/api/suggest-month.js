@@ -75,6 +75,82 @@ async function requireSignedIn(request, env) {
   return { user };
 }
 
+// ---- SecondRail -----------------------------------------------------------
+// Anthropic first; OpenRouter (same Claude models, independent wallet) is
+// the second rail. Billing / auth / rate / overloaded / network failures
+// fail over automatically — one company's empty wallet must not starve
+// Tello (Dec 14, 2026: Anthropic credit-too-low reached the user raw).
+// Provider error bodies are logged server-side only, never returned.
+// AI_PROVIDER=openrouter flips the primary rail. OPENROUTER_MODEL
+// overrides the mapped OpenRouter model id.
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/messages';
+const TELLO_UNAVAILABLE = 'Tello is unavailable right now. Try again in a few minutes.';
+
+function aiErrorKind(status, message) {
+  if (status === 402) return 'billing';
+  if ((status === 400 || status === undefined) && /credit balance|insufficient credits|billing|payment method/i.test(message || '')) return 'billing';
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 429) return 'rate';
+  if (status === 529 || (status !== undefined && status >= 500)) return 'overloaded';
+  if (status === 408) return 'network';
+  if (status === undefined) return 'network';
+  return 'other';
+}
+
+// OpenRouter ids: anthropic/claude-<tier>-<major>.<minor> (dot, not dash).
+function openrouterModelId(model) {
+  if (model.includes('/')) return model;
+  const m = model.match(/^claude-(opus|sonnet|haiku)-(\d+)-(\d+)$/);
+  if (m) return `anthropic/claude-${m[1]}-${m[2]}.${m[3]}`;
+  return `anthropic/${model}`;
+}
+
+function openrouterParams(params, env) {
+  const { betas, fallbacks, output_config, ...rest } = params;
+  return { ...rest, model: env.OPENROUTER_MODEL || openrouterModelId(String(params.model || '')) };
+}
+
+// Returns { data } on success, or { error: Response } with one short plain
+// message. A plain 400 (malformed request) would fail on every rail, so it
+// does not fail over — but its provider body still never reaches the user.
+async function callClaude(env, params) {
+  const rails = [];
+  if (env.ANTHROPIC_API_KEY) rails.push({ name: 'anthropic', url: ANTHROPIC_URL, key: env.ANTHROPIC_API_KEY, body: params });
+  if (env.OPENROUTER_API_KEY) rails.push({ name: 'openrouter', url: OPENROUTER_URL, key: env.OPENROUTER_API_KEY, body: openrouterParams(params, env) });
+  if (!rails.length) return { error: json({ error: TELLO_UNAVAILABLE }, 503) };
+  if ((env.AI_PROVIDER || '').toLowerCase() === 'openrouter' && rails.length > 1) rails.reverse();
+
+  let lastKind = 'other';
+  for (let i = 0; i < rails.length; i++) {
+    const rail = rails[i];
+    let status;
+    let message = '';
+    try {
+      const res = await fetch(rail.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': rail.key,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify(rail.body),
+      });
+      status = res.status;
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) return { data };
+      message = (data && data.error && data.error.message) || '';
+    } catch (err) {
+      message = err && err.message ? err.message : '';
+    }
+    lastKind = aiErrorKind(status, message);
+    console.error(`AI rail failed: ${rail.name} (${lastKind}, status ${status === undefined ? 'network' : status})`);
+    if (lastKind === 'other' || i === rails.length - 1) break;
+    console.error(`AI failover: ${rail.name} -> ${rails[i + 1].name} (${lastKind})`);
+  }
+  const httpStatus = ['billing', 'rate', 'overloaded', 'network'].includes(lastKind) ? 503 : 502;
+  return { error: json({ error: TELLO_UNAVAILABLE }, httpStatus) };
+}
+
 export async function onRequestPost({ request, env }) {
   const auth = await requireSignedIn(request, env);
   if (auth.error) return auth.error;
@@ -106,10 +182,6 @@ export async function onRequestPost({ request, env }) {
     return json({ error: 'That request is too large.' }, 413);
   }
 
-  const apiKey = env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return json({ error: 'ANTHROPIC_API_KEY is not configured on the server' }, 500);
-  }
 
   const existingLines = dates
     .filter((d) => existingDays[d] && (existingDays[d].working || existingDays[d].dayOff))
@@ -127,32 +199,15 @@ export async function onRequestPost({ request, env }) {
     context,
   ].join('\n');
 
-  let anthropicRes;
-  try {
-    anthropicRes = await fetch(ANTHROPIC_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 4096,
-        output_config: { effort: 'medium' },
-        system: SUGGEST_MONTH_SYSTEM,
-        messages: [{ role: 'user', content: userContent }],
-      }),
+  const result = await callClaude(env, {
+      model: MODEL,
+      max_tokens: 4096,
+      output_config: { effort: 'medium' },
+      system: SUGGEST_MONTH_SYSTEM,
+      messages: [{ role: 'user', content: userContent }],
     });
-  } catch (err) {
-    return json({ error: `Could not reach Claude: ${err.message}` }, 502);
-  }
-
-  const data = await anthropicRes.json();
-
-  if (!anthropicRes.ok) {
-    return json({ error: data?.error?.message || `Claude API error (${anthropicRes.status})` }, anthropicRes.status);
-  }
+  if (result.error) return result.error;
+  const data = result.data;
 
   // Adaptive thinking (on by default for this model) puts a "thinking" block
   // before the text block, so the reply is never reliably content[0].
