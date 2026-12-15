@@ -764,6 +764,27 @@
   .geo-controls input[type="text"] { flex: 1; min-width: 150px; }
   .geo-controls input[type="number"] { width: 72px; min-width: 0; }
   .proof-btns { display: flex; gap: 6px; }
+
+  /* ---------- Products shelf ---------- */
+  .products-overlay { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.55); display: flex; align-items: flex-start; justify-content: center; padding: 64px 16px 16px; }
+  .products-overlay[hidden] { display: none; }
+  .products-panel { width: 100%; max-width: 520px; max-height: calc(100dvh - 96px); overflow-y: auto; background: var(--bg-app); border: 1px solid var(--border); border-radius: 16px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+  .products-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .products-head h3 { margin: 0; font-size: 18px; }
+  .products-sub { font-size: 13px; margin-bottom: 14px; }
+  .product-row { display: flex; align-items: center; gap: 12px; padding: 14px 2px; border-top: 1px solid var(--border); }
+  .product-main { flex: 1; min-width: 0; }
+  .product-name { font-weight: 800; font-size: 16px; }
+  .product-labels { color: var(--text-muted); font-weight: 600; font-size: 14px; margin-top: 2px; }
+  .product-open { color: var(--accent); font-weight: 700; text-decoration: none; padding: 10px 6px; white-space: nowrap; }
+  .product-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .product-status { color: var(--accent); font-weight: 700; white-space: nowrap; padding: 10px 6px; }
+  .product-soon { color: var(--text-muted); font-weight: 700; white-space: nowrap; padding: 10px 6px; }
+  @media (max-width: 420px) {
+    .app-header { padding: 12px 10px; }
+    .header-actions { gap: 4px; }
+    .header-actions .btn-outline.small { padding: 6px 8px; font-size: 13px; }
+  }
   .photo-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .92); z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 12px; cursor: pointer; }
   .photo-overlay img { max-width: 100%; max-height: 70vh; border-radius: 12px; }
   .photo-overlay .photo-cap { color: #fff; font-size: 14px; text-align: center; max-width: 480px; }
@@ -854,9 +875,49 @@
     <div class="header-actions">
       <button class="btn-icon small" data-action="start-tour" title="Guided tour">❓</button>
       <button class="btn-icon small" data-action="toggle-theme" id="themeToggleBtn" title="Switch background">☀️</button>
+      <button class="btn-outline small" data-action="products-open">Products</button>
       <button class="btn-outline small" data-action="sign-out">Sign Out</button>
     </div>
   </header>
+
+
+  <div id="productsOverlay" class="products-overlay no-print" hidden data-action="products-close">
+    <div class="products-panel" role="dialog" aria-modal="true" aria-label="Products">
+      <div class="products-head">
+        <h3>Products</h3>
+        <button class="btn-icon small" data-action="products-close" aria-label="Close products">✕</button>
+      </div>
+      <p class="products-sub">Each one stands alone. Add the others when you need them.</p>
+      <div class="product-row">
+        <div class="product-main">
+          <div class="product-name">Title22</div>
+          <div class="product-labels">Compliance. Training. Certificates.</div>
+        </div>
+        <a class="product-open" href="https://title-22.com/" target="_blank" rel="noopener">Open</a>
+      </div>
+      <div class="product-row">
+        <div class="product-main">
+          <div class="product-name">Resident Binder</div>
+          <div class="product-labels">MAR. ADL.</div>
+        </div>
+        <a class="product-open" href="https://title-22.com/pricing/" target="_blank" rel="noopener">Open</a>
+      </div>
+      <div class="product-row">
+        <div class="product-main">
+          <div class="product-name">Tello Staff</div>
+          <div class="product-labels">Schedule. Clock-in. Hours.</div>
+        </div>
+        <span class="product-status">You are here</span>
+      </div>
+      <div class="product-row">
+        <div class="product-main">
+          <div class="product-name">CareMiles</div>
+          <div class="product-labels">Mileage. Expenses.</div>
+        </div>
+        <span class="product-soon" aria-disabled="true">Available soon</span>
+      </div>
+    </div>
+  </div>
 
   <div class="app-scroll" id="appScroll">
   <main class="app-main">
@@ -3458,6 +3519,19 @@ function onGlobalClick(e) {
         renderSchedule();
       });
       break;
+    case 'products-open': {
+      const ov = document.getElementById('productsOverlay');
+      if (ov) ov.hidden = false;
+      break;
+    }
+    case 'products-close': {
+      // Backdrop carries the action too: only close on a direct backdrop
+      // tap or the ✕ button, never on taps inside the panel.
+      if (btn.id === 'productsOverlay' && e.target !== btn) break;
+      const ov = document.getElementById('productsOverlay');
+      if (ov) ov.hidden = true;
+      break;
+    }
     case 'nav-tab':
       flushPendingDaySaves().then(() => {
         state.tab = btn.dataset.tab;
