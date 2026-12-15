@@ -58,7 +58,41 @@ function json(obj, status = 200) {
   });
 }
 
+const SUPABASE_URL = 'https://nwlhsshvqmbhemhxcran.supabase.co';
+// The anon key is public by design — the same value already ships inside
+// app/index.html — so it only identifies the project here. The user's
+// session token is what proves they are signed in. A Pages env var of the
+// same name wins when one is set, so rotation never needs a code change.
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im53bGhzc2h2cW1iaGVtaHhjcmFuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk5OTEzOTIsImV4cCI6MjA5NTU2NzM5Mn0.2yASMx57IUNjEW8bMs8FwXnIz4cLsE1ftqD35QAOqE8';
+
+// Only a signed-in Tello Staff admin may spend Anthropic calls. The app
+// sends its Supabase session token; the server asks Supabase Auth whether
+// that token belongs to a real signed-in user, and refuses (401) before any
+// Claude call is made when it does not. The share and clock endpoints are
+// untouched — they already carry their own link-token checks.
+async function requireSignedIn(request, env) {
+  const header = request.headers.get('Authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return { error: json({ error: 'Sign in to Tello Staff to use Ask Tello.' }, 401) };
+  const anonKey = env.SUPABASE_ANON_KEY || SUPABASE_ANON_KEY;
+  let authRes;
+  try {
+    authRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+    });
+  } catch (err) {
+    return { error: json({ error: `Could not check your sign-in: ${err.message}` }, 502) };
+  }
+  if (!authRes.ok) return { error: json({ error: 'Your sign-in has expired. Sign in again to use Ask Tello.' }, 401) };
+  const user = await authRes.json().catch(() => null);
+  if (!user || !user.id) return { error: json({ error: 'Your sign-in could not be checked. Sign in again to use Ask Tello.' }, 401) };
+  return { user };
+}
+
 export async function onRequestPost({ request, env }) {
+  const auth = await requireSignedIn(request, env);
+  if (auth.error) return auth.error;
+
   let body;
   try {
     body = await request.json();
@@ -66,23 +100,35 @@ export async function onRequestPost({ request, env }) {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
-  const apiKey = env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return json({ error: 'ANTHROPIC_API_KEY is not configured on the server' }, 500);
-  }
-
+// Input-size caps, checked AFTER requireSignedIn (401 still comes first,
+// before the body is even parsed) and before any model call, so a signed-in
+// account cannot spend unbounded Anthropic credit on one giant request.
   const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
+  const rawContext = typeof body?.context === 'string' ? body.context : '';
+  if (rawMessages.length > 200 || rawContext.length > 120000
+      || rawMessages.some((m) => m && typeof m.content === 'string' && m.content.length > 20000)) {
+    return json({ error: 'That request is too large. Start a shorter chat.' }, 413);
+  }
+  // The app resends its whole loaded history (up to 200 messages); only the
+  // most recent turns go to the model, each bounded, so long histories keep
+  // working instead of failing.
   const turns = rawMessages
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
-    .map((m) => ({ role: m.role, content: m.content }));
+    .slice(-40)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
 
   if (turns.length === 0) {
     return json({ error: 'Missing messages' }, 400);
   }
 
-  const context = typeof body?.context === 'string' && body.context.trim()
-    ? body.context
+  const context = rawContext.trim()
+    ? rawContext.slice(0, 60000)
     : '(no schedule data provided)';
+
+  const apiKey = env.ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    return json({ error: 'ANTHROPIC_API_KEY is not configured on the server' }, 500);
+  }
 
   let anthropicRes;
   try {
