@@ -893,14 +893,14 @@
           <div class="product-name">Title22</div>
           <div class="product-labels">Compliance. Training. Certificates.</div>
         </div>
-        <a class="product-open" href="https://title-22.com/" target="_blank" rel="noopener">Open</a>
+        <a class="product-open" href="https://title-22.com/?from=tello-staff" target="_blank" rel="noopener">Open</a>
       </div>
       <div class="product-row">
         <div class="product-main">
           <div class="product-name">Resident Binder</div>
           <div class="product-labels">MAR. ADL.</div>
         </div>
-        <a class="product-open" href="https://title-22.com/pricing/" target="_blank" rel="noopener">Open</a>
+        <a class="product-open" href="https://title-22.com/pricing/?from=tello-staff" target="_blank" rel="noopener">Open</a>
       </div>
       <div class="product-row">
         <div class="product-main">
@@ -4227,6 +4227,21 @@ function initVoiceTyping() {
 
 init();
 initVoiceTyping();
+</script>
+
+<script>
+// Back to the app you came from (family shelf return address)
+(function(){try{
+  var from=new URLSearchParams(location.search).get('from');
+  var names={'caretax':['CareTax','https://tax.tello.live/'],'title22':['Title22','https://title-22.com/'],'caremiles':['CareMiles','https://caremiles-5su.pages.dev/#tab=setup']};
+  if(!from||!names[from])return;
+  var bar=document.createElement('div');
+  bar.style.cssText='position:sticky;top:0;z-index:999;background:#123a2e;color:#f2efe4;padding:10px 16px;font:600 15px Inter,system-ui,sans-serif';
+  var a=document.createElement('a');
+  a.href=names[from][1];a.textContent='\u2190 Back to '+names[from][0];
+  a.style.cssText='color:#e8c15c;text-decoration:none;font-weight:800';
+  bar.appendChild(a);document.body.insertBefore(bar,document.body.firstChild);
+}catch(e){}})();
 </script>
 </body>
 </html>
