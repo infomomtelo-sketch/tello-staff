@@ -323,7 +323,7 @@
       <a class="nav-hide" href="#features">Features</a>
       <a class="nav-hide" href="#price">Price</a>
       <a class="nav-hide" href="#products">Products</a>
-      <a href="https://title-22.com/">Title22</a>
+      <a href="https://title-22.com/?from=tello-staff">Title22</a>
       <a href="/about.html">About</a>
     </nav>
     <a class="btn btn-signin" href="/app/">Sign In</a>
@@ -340,7 +340,7 @@
         <h1>Run your homes' staffing without living in your head.</h1>
         <p class="label-line"><b>Schedule.</b> Today's coverage. Clock-in. Staff directory. Ask Tello.</p>
         <div class="hero-cta">
-          <a class="btn btn-gold" href="https://title-22.com/pricing/">Start free in Title22</a>
+          <a class="btn btn-gold" href="https://title-22.com/pricing/?from=tello-staff">Start free in Title22</a>
           <a class="btn btn-outline" href="#features">See what's included</a>
         </div>
         <p class="price-line"><b>Free for 30 days.</b> Then $10/mo per home. $5/mo with the Resident Binder.</p>
@@ -437,7 +437,7 @@
       <div class="price-band">
         <p class="price-big">Free for 30 days.<br />Then <span class="gold">$10/mo per home.</span></p>
         <p class="price-sub">$5/mo per home with the Resident Binder. Added inside Title22 — first home's records free.</p>
-        <a class="btn btn-gold" href="https://title-22.com/pricing/">Start free in Title22</a>
+        <a class="btn btn-gold" href="https://title-22.com/pricing/?from=tello-staff">Start free in Title22</a>
         <p class="price-small">Already using Tello Staff? <a href="/app/">Sign in</a></p>
       </div>
     </div>
@@ -456,13 +456,13 @@
         <article class="family-card">
           <h3>Title22</h3>
           <p>Compliance. Training. Certificates.</p>
-          <p class="family-door"><a href="https://title-22.com/">Open Title22</a></p>
+          <p class="family-door"><a href="https://title-22.com/?from=tello-staff">Open Title22</a></p>
         </article>
 
         <article class="family-card">
           <h3>Resident Binder</h3>
           <p>MAR. ADL.</p>
-          <p class="family-door"><a href="https://title-22.com/pricing/">Open Resident Binder</a></p>
+          <p class="family-door"><a href="https://title-22.com/pricing/?from=tello-staff">Open Resident Binder</a></p>
         </article>
 
         <article class="family-card here">
@@ -521,7 +521,7 @@
     <div class="footer-brand">
       <a class="logo" href="#top">Tello&nbsp;<span>Staff</span></a>
       <p>Day-to-day staffing for residential care homes.</p>
-      <p>By <a href="https://title-22.com/">Title22</a> — staff records, training, and compliance.</p>
+      <p>By <a href="https://title-22.com/?from=tello-staff">Title22</a> — staff records, training, and compliance.</p>
     </div>
     <nav class="footer-links" aria-label="Footer">
       <a href="#features">Features</a>
@@ -535,5 +535,20 @@
   </div>
 </footer>
 
+
+<script>
+// Back to the app you came from (family shelf return address)
+(function(){try{
+  var from=new URLSearchParams(location.search).get('from');
+  var names={'caretax':['CareTax','https://tax.tello.live/'],'title22':['Title22','https://title-22.com/'],'caremiles':['CareMiles','https://caremiles-5su.pages.dev/#tab=setup']};
+  if(!from||!names[from])return;
+  var bar=document.createElement('div');
+  bar.style.cssText='position:sticky;top:0;z-index:999;background:#123a2e;color:#f2efe4;padding:10px 16px;font:600 15px Inter,system-ui,sans-serif';
+  var a=document.createElement('a');
+  a.href=names[from][1];a.textContent='\u2190 Back to '+names[from][0];
+  a.style.cssText='color:#e8c15c;text-decoration:none;font-weight:800';
+  bar.appendChild(a);document.body.insertBefore(bar,document.body.firstChild);
+}catch(e){}})();
+</script>
 </body>
 </html>
