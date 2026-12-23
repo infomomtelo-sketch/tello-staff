@@ -14,6 +14,20 @@ function json(obj, status = 200) {
   });
 }
 
+// Cloudflare runs in UTC, so "today" has to be taken in the home's own time
+// zone. Returns noon on that calendar date, safe for day and month arithmetic.
+function localNow(timeZone) {
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  } catch {
+    return localNow('America/Los_Angeles');
+  }
+  const p = {};
+  parts.forEach((x) => { p[x.type] = x.value; });
+  return new Date(Date.UTC(+p.year, +p.month - 1, +p.day, 12));
+}
+
 function toISODate(d) {
   const tz = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return tz.toISOString().slice(0, 10);
@@ -60,7 +74,7 @@ export async function onRequestGet({ request, env }) {
   const link = links[0];
 
   const { ok: configOk, data: configRows } = await supabaseGet(
-    `tello_staff_config?user_id=eq.${link.user_id}&select=homes,relievers`,
+    `tello_staff_config?user_id=eq.${link.user_id}&select=*`,
     serviceKey
   );
   if (!configOk || !Array.isArray(configRows) || configRows.length === 0) {
@@ -72,7 +86,7 @@ export async function onRequestGet({ request, env }) {
     return json({ error: 'This home no longer exists.' }, 404);
   }
 
-  const now = new Date();
+  const now = localNow(config.clock_settings?.timezone);
   const ws = startOfWeekMonday(now);
   const days = DAY_LABELS.map((label, i) => ({ label, date: addDays(ws, i) }));
   const startStr = toISODate(ws);

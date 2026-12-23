@@ -4081,6 +4081,9 @@ function init() {
 
   initTheme();
 
+  // "Start free" on the landing page opens straight on Create Account.
+  if (new URLSearchParams(location.search).get('signup') === '1') state.authMode = 'signup';
+
   sb.auth.onAuthStateChange((event, session) => {
     // A token refresh must never repaint the app mid-typing.
     if (event === 'TOKEN_REFRESHED') return;
