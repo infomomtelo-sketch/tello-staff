@@ -284,8 +284,10 @@ async function loadAndRender(token, month) {
   try {
     const params = new URLSearchParams();
     if (month) params.set('month', month);
+    const asked = SESSION;
     const res = await fetch(`/api/staff-share-data?${params.toString()}`, { headers: authHeaders() });
     const data = await readJson(res);
+    if (asked !== SESSION) return;
     if (res.status === 401) { signOut('Your session ended. Please sign in again.'); return; }
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     renderSchedule(data, token);
@@ -459,8 +461,10 @@ function applyClockData(data) {
 async function loadClock() {
   if (!SESSION || clock.busy) return;
   try {
+    const asked = SESSION;
     const res = await fetch('/api/staff-clock', { headers: authHeaders() });
     const data = await readJson(res);
+    if (asked !== SESSION) return;
     if (res.status === 401) { signOut('Your session ended. Please sign in again.'); return; }
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     applyClockData(data);
@@ -507,7 +511,9 @@ function takeSelfie(buttonLabel) {
       </div>`;
     document.body.appendChild(ov);
     const video = ov.querySelector('video');
-    const stop = () => { if (stream) stream.getTracks().forEach((t) => t.stop()); ov.remove(); };
+    let gone = false;
+    const giveUp = setTimeout(() => { stop(); resolve(null); }, 60000);
+    const stop = () => { gone = true; clearTimeout(giveUp); if (stream) stream.getTracks().forEach((t) => t.stop()); ov.remove(); };
     ov.querySelector('#camCancel').addEventListener('click', () => { stop(); resolve(null); });
     ov.querySelector('#camShot').addEventListener('click', () => {
       if (!video.videoWidth) return;
@@ -522,6 +528,7 @@ function takeSelfie(buttonLabel) {
     });
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
       .then((s) => {
+        if (gone) { s.getTracks().forEach((t) => t.stop()); return; }
         stream = s;
         video.srcObject = s;
         // Only allow the shot once the camera is actually showing a picture.
@@ -545,7 +552,6 @@ function takeSelfie(buttonLabel) {
 
 async function punch(action) {
   if (clock.busy) return;
-  if (action === 'out' && !confirm('Clock out now?')) return;
   clock.busy = true;
   clock.err = '';
   renderClock();
@@ -633,7 +639,6 @@ function afterPunch(data, before) {
   const now = nowMs();
   if (data.notice === 'clocked_in' && data.open) {
     telloSay(`Clocked in at ${fmtTime(data.open.clock_in)}. Have a great shift.`);
-    if (KIOSK) setTimeout(() => { if (SESSION) signOut('You are clocked in. Have a great shift!'); }, 10000);
   } else if (data.notice === 'break_started' && data.open) {
     const b = data.open.breaks[data.open.breaks.length - 1];
     telloSay(`${b.label} started. You have ${fmtDur(b.allowed)}.`);
@@ -649,9 +654,17 @@ function afterPunch(data, before) {
     const done = prev && (data.entries || []).find((x) => x.id === prev.id);
     const st = done ? entryStats(done, now) : null;
     telloSay(`Clocked out at ${done ? fmtTime(done.clock_out) : 'now'}.${st ? ` Total recorded: ${fmtDur(st.worked)}.` : ''} Thank you, goodbye and take care.`);
-    // Leave the screen signed out after a shift so the next person starts clean.
-    setTimeout(() => { if (SESSION && clock.data && !clock.data.open) signOut('You are clocked out and signed out. Thank you!'); }, KIOSK ? 10000 : 20000);
   }
+  const done = {
+    clocked_in: 'You are clocked in. Have a great shift!',
+    already_in: 'You are already clocked in.',
+    break_started: 'Your break has started.',
+    already_on_break: 'You are already on break.',
+    break_ended: 'Your break has ended. Welcome back.',
+    not_on_break: 'You are not on a break.',
+    clocked_out: 'You are clocked out. Thank you!',
+  }[data.notice];
+  if (done) leaveIn(AFTER_PUNCH_MS, done);
 }
 
 function renderClock() {
@@ -696,13 +709,14 @@ function renderClock() {
       <div class="clock-sub">${sub}</div>
       ${body}
       ${totalsHtml(d)}
-      <div class="clock-actions">${actions}</div>
+      <div class="clock-actions">${actions}<button type="button" class="clock-btn" data-done="1" ${clock.busy ? 'disabled' : ''}>Done</button></div>
       ${needConsent && !ob ? consentHtml(d) : ''}
       ${clock.err ? `<div class="clock-err">${esc(clock.err)}</div>` : ''}
       ${clock.say ? `<div class="tello-say" id="telloSay"><b>Tello:</b> ${esc(clock.say)}</div>` : ''}
       <div class="clock-sub" style="margin-top:12px">Times are recorded by the server. Clocking in or out takes a photo${d.locationRequired ? ' and checks your location at that moment' : ''}.</div>
     </div>`;
   card.querySelectorAll('[data-punch]').forEach((b) => b.addEventListener('click', () => punch(b.dataset.punch)));
+  card.querySelector('[data-done]').addEventListener('click', () => signOut(''));
   const ck = card.querySelector('#consentOk');
   if (ck) ck.addEventListener('change', () => { clock.tick = ck.checked; });
   const cb = card.querySelector('[data-consent]');
@@ -799,7 +813,28 @@ function authHeaders(withJson) {
   return h;
 }
 
+// Shared tablet: nobody stays signed in. One timer only, cleared on sign-out, so
+// it can never sign out the next person.
+const AFTER_PUNCH_MS = 8000;
+const IDLE_MS = 45000;
+const IDLE_NOTICE_MS = 90000; // longer while the photo/location notice is being read
+let leaveTimer = null;
+function leaveIn(ms, message) {
+  clearTimeout(leaveTimer);
+  leaveTimer = setTimeout(() => {
+    if (!SESSION) return;
+    if (clock.busy) { leaveIn(ms, message); return; } // never mid-punch or mid-photo
+    signOut(message);
+  }, ms);
+}
+function idleLeave() {
+  if (!SESSION) return;
+  leaveIn(clock.data && !clock.data.consented ? IDLE_NOTICE_MS : IDLE_MS, 'Signed out. Tap your name to continue.');
+}
+['pointerdown', 'keydown', 'scroll', 'touchmove'].forEach((ev) => document.addEventListener(ev, idleLeave, true));
+
 function signOut(message) {
+  clearTimeout(leaveTimer);
   SESSION = '';
   try { sessionStorage.removeItem('tello-clock-session'); } catch (e) { /* ignore */ }
   clock.data = null; clock.photo = ''; clock.busy = false; clock.err = ''; clock.say = ''; clock.tick = false; clock.autoPunch = false; clock.autoPunchAfterConsent = false;
@@ -910,6 +945,7 @@ function renderPin(who, label, err) {
       try { sessionStorage.setItem('tello-clock-session', SESSION); } catch (e) { /* ignore */ }
       applyClockData(data);
       clock.autoPunch = true;
+      idleLeave();
       document.getElementById('content').innerHTML = '<div class="clock-card"><div class="clock-sub">Signing you in…</div></div>';
       loadAndRender(null, null);
     } catch (e2) {
@@ -947,6 +983,7 @@ function init() {
     return;
   }
   if (!SESSION) { renderLogin(''); return; }
+  idleLeave();
   loadAndRender(null, null);
   loadClock();
 }
