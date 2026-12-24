@@ -344,7 +344,7 @@ async function title22Member(userId, username, code, serviceKey) {
     const { data: links } = await sbGet(`staff_login_homes?login_id=eq.${login[0].id}&select=staff_id`, serviceKey);
     (Array.isArray(links) ? links : []).forEach((l) => ids.add(l.staff_id));
   }
-  const { data: staff } = await sbGet(`staff?id=in.(${[...ids].map(encodeURIComponent).join(',')})&select=id,facility_id,full_name,email,active`, serviceKey);
+  const { data: staff } = await sbGet(`staff?id=in.(${[...ids].map(encodeURIComponent).join(',')})&select=id,facility_id,full_name,email,phone,active`, serviceKey);
   const active = (Array.isArray(staff) ? staff : []).filter((p) => p.active !== false && p.facility_id);
   if (!active.length) return { error: bad };
   const { data: owned } = await sbGet(`facilities?id=in.(${active.map((p) => encodeURIComponent(p.facility_id)).join(',')})&user_id=eq.${userId}&select=id`, serviceKey);
@@ -356,10 +356,10 @@ async function title22Member(userId, username, code, serviceKey) {
 }
 
 async function matchTitle22Staff(userId, people, serviceKey) {
-  const { data: members } = await sbGet(`tello_staff_members?user_id=eq.${userId}&select=*`, serviceKey);
-  const { data: cfg } = await sbGet(`tello_staff_config?user_id=eq.${userId}&select=homes`, serviceKey);
-  const list = Array.isArray(members) ? members : [];
-  const homes = (Array.isArray(cfg) && cfg[0] && cfg[0].homes) || [];
+  const members = await sbGet(`tello_staff_members?user_id=eq.${userId}&select=*`, serviceKey);
+  const cfg = await sbGet(`tello_staff_config?user_id=eq.${userId}&select=homes`, serviceKey);
+  const list = Array.isArray(members.data) ? members.data : [];
+  const homes = (Array.isArray(cfg.data) && cfg.data[0] && cfg.data[0].homes) || [];
   const only = (found) => (found.length === 1 ? found[0] : null);
   for (const p of people) {
     const linked = homes.map((h) => h.t22Map && h.t22Map[p.id]).find(Boolean);
@@ -368,7 +368,37 @@ async function matchTitle22Staff(userId, people, serviceKey) {
       || (p.full_name && only(list.filter((x) => namesMatch(x.name, p.full_name))));
     if (m) return { staffId: m.id };
   }
+  // Someone hired (or a home added) since the administrator last opened Tello
+  // Staff: add them now instead of turning them away at the start of a shift.
+  if (members.ok && cfg.ok && !(await title22Off(userId, homes, new Date(), serviceKey))) {
+    for (const p of people) {
+      const staffId = await addTitle22Staff(userId, p, list, homes, serviceKey);
+      if (staffId) return { staffId };
+    }
+  }
   return { error: json({ error: 'You are not on the staff list here yet. Ask your admin to open Tello Staff.' }, 404) };
+}
+
+// Never brings back someone (or a home) the administrator removed here, and
+// never guesses between two people with the same name. The row takes the
+// Title22 staff id, so two taps at once cannot make two of them; the app links
+// it by name the next time the administrator opens it.
+async function addTitle22Staff(userId, p, list, homes, serviceKey) {
+  const name = String(p.full_name || '').trim();
+  if (!name) return null;
+  if (homes.some((h) => (h.t22Map && h.t22Map[p.id]) || (h.t22Gone || []).includes(p.facility_id))) return null;
+  if (list.some((x) => namesMatch(x.name, name))) return null;
+  const home = homes.find((h) => h.t22 === p.facility_id);
+  const row = { id: p.id, user_id: userId, name, contact: String(p.phone || '').trim() || null, home_id: home ? home.id : null };
+  const email = String(p.email || '').trim().toLowerCase();
+  const insert = (body) => fetch(`${SUPABASE_URL}/rest/v1/tello_staff_members?on_conflict=id`, {
+    method: 'POST',
+    headers: sbHeaders(serviceKey, { 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' }),
+    body: JSON.stringify(body),
+  });
+  let res = await insert(email ? { ...row, email } : row);
+  if (!res.ok && email) res = await insert(row); // the email column may not be there yet
+  return res.ok ? p.id : null;
 }
 
 async function startSession(userId, staffId, now, serviceKey) {
@@ -408,7 +438,7 @@ async function handleTitle22Token(body, env) {
   const ids = new Set([login.staff_id]);
   const { data: links } = await sbGet(`staff_login_homes?login_id=eq.${login.id}&select=staff_id`, serviceKey);
   (Array.isArray(links) ? links : []).forEach((l) => ids.add(l.staff_id));
-  const { data: staff } = await sbGet(`staff?id=in.(${[...ids].map(encodeURIComponent).join(',')})&facility_id=eq.${facility}&select=id,facility_id,full_name,email,active`, serviceKey);
+  const { data: staff } = await sbGet(`staff?id=in.(${[...ids].map(encodeURIComponent).join(',')})&facility_id=eq.${facility}&select=id,facility_id,full_name,email,phone,active`, serviceKey);
   const people = (Array.isArray(staff) ? staff : []).filter((p) => p.active !== false);
   if (!people.length) return json({ error: 'You are not on the staff list for this home.' }, 403);
   const { data: homes } = await sbGet(`facilities?id=eq.${facility}&select=user_id`, serviceKey);
