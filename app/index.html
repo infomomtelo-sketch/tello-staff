@@ -849,6 +849,7 @@
     </div>
     <button class="link-btn" data-action="forgot-password" id="forgotBtn">Forgot password?</button>
     <button class="link-btn" data-action="resend-confirmation" id="resendBtn" style="display:none">Resend confirmation email</button>
+    <button type="button" class="btn-outline" data-action="google-signin" id="googleBtn" style="width:100%">Continue with Google</button>
     <form id="recoveryForm" style="display:none; flex-direction:column; gap:12px">
       <p style="text-align:center; margin:0">Set a new password</p>
       <input type="password" name="newPassword" placeholder="New password" required autocomplete="new-password" minlength="6" />
@@ -1270,6 +1271,7 @@ function handleAuthSubmit(form) {
 function renderAuth() {
   const recovery = state.passwordRecovery;
   document.querySelector('.auth-tabs').style.display = recovery ? 'none' : '';
+  document.getElementById('googleBtn').style.display = recovery ? 'none' : '';
   document.getElementById('authForm').style.display = recovery ? 'none' : '';
   document.getElementById('forgotBtn').style.display = recovery ? 'none' : '';
   document.getElementById('recoveryForm').style.display = recovery ? 'flex' : 'none';
@@ -1373,6 +1375,8 @@ async function enterApp(user) {
     await loadReminders();
     await loadBirthdays();
     await loadChatMessages();
+    try { await importFromTitle22(); } catch (e) { failImport(e); }
+    await hasEmailColumn();
     await loadStaff();
     await loadShareLinks();
     refreshOpenEntries();
@@ -2035,6 +2039,136 @@ async function clearChatHistory() {
 }
 
 // ---------------------------------------------------------------------------
+// Title22 import — an account that pays for Tello Staff gets its own Title22
+// homes (by facility name) with their active staff: name, phone and email.
+// Runs on every open. It adds people, puts each one under their Title22 home so
+// the schedule offers them there, and keeps a linked person's email the same as
+// in Title22; nothing else edited here is overwritten, and what was removed
+// here stays removed. home.t22Map (Title22 staff id -> staff id here)
+// remembers who came across; the time clock uses it for Title22 logins.
+// Reads Title22 with this user's own sign-in.
+// ---------------------------------------------------------------------------
+const TITLE22_SAMPLE_HOMES = ['Sunrise Demo Home (Sample)', 'Sample ARF (Demo)'];
+
+async function importFromTitle22() {
+  if (state.configLoadFailed) return;
+  const uid = state.user.id;
+  const paid = await sb.from('profiles').select('title22_staff_addon').eq('id', uid).maybeSingle();
+  if (paid.error || !paid.data || paid.data.title22_staff_addon !== true) return;
+
+  const fac = await sb.from('facilities').select('*').eq('user_id', uid).order('name');
+  // A failed staff-directory read must not look like "nobody here yet".
+  const have = await sb.from('tello_staff_members').select('*').eq('user_id', uid);
+  if (fac.error || have.error) return failImport(fac.error || have.error);
+
+  const gone = new Set(state.config.homes.flatMap((h) => h.t22Gone || []));
+  const real = (fac.data || []).filter((f) => !f.is_demo && !f.is_practice
+    && !TITLE22_SAMPLE_HOMES.includes(f.name) && !gone.has(f.id));
+  if (!real.length) return;
+
+  const res = await sb.from('staff').select('id,facility_id,full_name,name,phone,email,active')
+    .in('facility_id', real.map((f) => f.id)).order('full_name');
+  if (res.error) return failImport(res.error);
+
+  const canEmail = await hasEmailColumn();
+  const clean = (v) => String(v || '').trim();
+  const key = (v) => clean(v).toLowerCase();
+  const rows = [];
+  const links = []; // [home, title22 staff id, id here] — recorded once the rows are in
+  const fixes = new Map(); // id here -> columns to change
+  const fix = (id, patch) => fixes.set(id, { ...fixes.get(id), ...patch });
+  const linked = new Set(state.config.homes.flatMap((h) => Object.values(h.t22Map || {})));
+  let changed = false;
+
+  for (const f of real) {
+    let home = state.config.homes.find((h) => h.t22 === f.id);
+    if (!home) {
+      // Same name already set up here, or the untouched first-run placeholder.
+      home = state.config.homes.find((h) => !h.t22 && key(h.name) === key(f.name));
+      if (!home) {
+        home = state.config.homes.find((h) => !h.t22 && h.name === 'Rename this home'
+          && !have.data.some((m) => m.home_id === h.id));
+        if (home) home.name = clean(f.name) || home.name;
+      }
+      if (!home) {
+        home = { id: crypto.randomUUID(), name: clean(f.name) || 'Home' };
+        state.config.homes.push(home);
+      }
+      home.t22 = f.id;
+      changed = true;
+    }
+    const map = home.t22Map || {};
+    const taken = new Set(Object.values(map));
+    for (const person of res.data || []) {
+      if (person.facility_id !== f.id || person.active === false) continue;
+      const name = clean(person.full_name || person.name);
+      const email = clean(person.email).toLowerCase();
+      if (map[person.id]) {
+        const m = have.data.find((x) => x.id === map[person.id]);
+        if (m && email && key(m.email) !== email) fix(m.id, { email });
+        if (m && !m.home_id) fix(m.id, { home_id: home.id });
+        continue;
+      }
+      if (!name) continue;
+      const here = have.data.concat(rows).filter((m) => !taken.has(m.id) && (!m.home_id || m.home_id === home.id));
+      let match = email && here.find((m) => key(m.email) === email && key(m.name) === key(name));
+      // A shared home address belongs to several people, so it cannot say who is who.
+      if (!match && email && (res.data || []).filter((p) => key(p.email) === email).length === 1) {
+        match = here.find((m) => key(m.email) === email);
+      }
+      if (!match) match = here.find((m) => key(m.name) === key(name));
+      // Set up under another home here, but Title22 has them at this one only:
+      // same name AND email, so it is the same person. Move them.
+      if (!match && email && (res.data || []).filter((p) => key(p.email) === email).length === 1) {
+        match = have.data.find((m) => !linked.has(m.id) && key(m.email) === email && key(m.name) === key(name));
+        if (match) fix(match.id, { home_id: home.id });
+      }
+      if (!match) {
+        match = { id: crypto.randomUUID(), user_id: uid, name, contact: clean(person.phone) || null, home_id: home.id };
+        if (canEmail) match.email = email || null;
+        rows.push(match);
+      } else if (!rows.includes(match)) {
+        if (email && key(match.email) !== email) fix(match.id, { email });
+        if (!match.home_id) fix(match.id, { home_id: home.id });
+      }
+      taken.add(match.id);
+      linked.add(match.id);
+      links.push([home, person.id, match.id]);
+    }
+  }
+
+  if (rows.length) {
+    const { error } = await sb.from('tello_staff_members').insert(rows);
+    if (error) { failImport(error); links.length = 0; }
+  }
+  for (const [id, patch] of fixes) {
+    if (!canEmail) delete patch.email;
+    if (!Object.keys(patch).length) continue;
+    const { error } = await sb.from('tello_staff_members').update(patch).eq('id', id);
+    if (error) { failImport(error); links.length = 0; break; }
+  }
+  links.forEach(([home, t22Id, id]) => { home.t22Map = { ...home.t22Map, [t22Id]: id }; changed = true; });
+  if (changed) {
+    if (!state.config.homes.some((h) => h.id === state.selectedHomeId)) state.selectedHomeId = state.config.homes[0].id;
+    state.manageOpen = false;
+    await saveConfig();
+  }
+}
+
+function failImport(error) {
+  console.error(error);
+  showErrorBanner(`Couldn't bring in your Title22 staff — ${error.message}`);
+}
+
+// The email column arrives with schema_staff_email.sql. Until it has been run,
+// the app works as before and simply shows no email box.
+async function hasEmailColumn() {
+  const { error } = await sb.from('tello_staff_members').select('email').limit(1);
+  state.staffEmail = !error;
+  return state.staffEmail;
+}
+
+// ---------------------------------------------------------------------------
 // Data — staff directory
 // ---------------------------------------------------------------------------
 async function loadStaff() {
@@ -2044,9 +2178,10 @@ async function loadStaff() {
   state.staff = data || [];
 }
 
-async function addStaffMember(name, role, contact, homeId) {
-  const { error } = await sb.from('tello_staff_members')
-    .insert({ user_id: state.user.id, name, role: role || null, contact: contact || null, home_id: homeId || null });
+async function addStaffMember(name, role, contact, homeId, email) {
+  const row = { user_id: state.user.id, name, role: role || null, contact: contact || null, home_id: homeId || null };
+  if (state.staffEmail) row.email = email || null;
+  const { error } = await sb.from('tello_staff_members').insert(row);
   if (error) {
     // Keep the typed form on screen; the caller only resets after success.
     console.error(error);
@@ -2160,6 +2295,12 @@ async function removeHome(id) {
   await flushPendingDaySaves();
   if (!await revokeLinksFor({ homeId: id })) return;
   state.config.homes = state.config.homes.filter((h) => h.id !== id);
+  // Remember a removed Title22 home, so the import does not bring it back.
+  const gone = (home.t22Gone || []).concat(home.t22 ? [home.t22] : []);
+  if (gone.length) {
+    if (!state.config.homes.length) state.config.homes = defaultConfig().homes;
+    state.config.homes[0].t22Gone = (state.config.homes[0].t22Gone || []).concat(gone);
+  }
   await saveConfig();
   await loadShareLinks();
   renderSchedule();
@@ -2858,6 +2999,9 @@ function renderStaff() {
             <input type="text" class="staff-field" data-kind="staff-field" data-id="${m.id}" data-field="contact" value="${esc(m.contact || '')}" placeholder="Phone / contact" />
             <select class="staff-field" data-kind="staff-home" data-id="${m.id}">${homeOptionsHtml(m.home_id)}</select>
           </div>
+          ${state.staffEmail ? `<div class="staff-row">
+            <input type="email" class="staff-field" data-kind="staff-field" data-id="${m.id}" data-field="email" value="${esc(m.email || '')}" placeholder="Email" />
+          </div>` : ''}
           <textarea class="staff-notes" data-kind="staff-field" data-id="${m.id}" data-field="notes" placeholder="Notes (optional)">${esc(m.notes || '')}</textarea>
           <div class="staff-item-footer">
             <div class="staff-share-actions">
@@ -2879,6 +3023,7 @@ function renderStaff() {
         <input type="text" name="name" placeholder="Staff name" required />
         <input type="text" name="role" placeholder="Role (optional)" />
         <input type="text" name="contact" placeholder="Phone (optional)" />
+        ${state.staffEmail ? '<input type="email" name="email" placeholder="Email (optional)" />' : ''}
         <select class="staff-field" name="home_id">${homeOptionsHtml('')}</select>
         <button type="submit" class="btn-primary">+ Add</button>
       </form>
@@ -3760,6 +3905,11 @@ function onGlobalClick(e) {
       state.authMode = btn.dataset.mode;
       renderAuth();
       break;
+    case 'google-signin':
+      // The same Google sign-in Title22 offers, so one account opens both.
+      sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: REDIRECT_URL } })
+        .then(({ error }) => { if (error) showAuthError(error.message); });
+      break;
     case 'forgot-password':
       handleForgotPassword(document.getElementById('authEmail').value.trim());
       break;
@@ -3851,7 +4001,7 @@ function onGlobalSubmit(e) {
     const fd = new FormData(form);
     const name = fd.get('name').trim();
     if (!name) return;
-    addStaffMember(name, fd.get('role').trim(), fd.get('contact').trim(), fd.get('home_id'))
+    addStaffMember(name, fd.get('role').trim(), fd.get('contact').trim(), fd.get('home_id'), (fd.get('email') || '').trim())
       .then((ok) => { if (ok) form.reset(); });
   } else if (form.dataset.form === 'time-add') {
     e.preventDefault();

@@ -319,7 +319,78 @@ function bearer(request) {
   return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
 }
 
+// A Title22 staff login (username + code, made by the administrator in Title22)
+// as a second way into this clock. Title22 checks the code and counts wrong
+// tries (5 locks it). It only works for staff of THIS company's own homes.
+const T22_USERNAME_RE = /^[a-z0-9]{3,30}$/;
+
+async function title22Member(userId, username, code, serviceKey) {
+  const bad = json({ error: 'That username or code is not right.' }, 401);
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/title22_staff_login_check`, {
+    method: 'POST',
+    headers: sbHeaders(serviceKey, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p_username: username, p_code: code }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) return { error: json({ error: 'Title22 sign-in is not available right now. Use your PIN or ask your admin.' }, 502) };
+  const check = Array.isArray(data) ? data[0] : data;
+  if (check && check.reason === 'locked') return { error: json({ error: 'Too many wrong tries. Ask your admin to reset your code in Title22.' }, 429) };
+  if (!check || !check.ok) return { error: bad };
+
+  // One login can cover several homes; look at each of its staff records.
+  const ids = new Set([check.staff_id]);
+  const { data: login } = await sbGet(`staff_logins?username=ilike.${username}&select=id`, serviceKey);
+  if (Array.isArray(login) && login[0]) {
+    const { data: links } = await sbGet(`staff_login_homes?login_id=eq.${login[0].id}&select=staff_id`, serviceKey);
+    (Array.isArray(links) ? links : []).forEach((l) => ids.add(l.staff_id));
+  }
+  const { data: staff } = await sbGet(`staff?id=in.(${[...ids].map(encodeURIComponent).join(',')})&select=id,facility_id,full_name,email,active`, serviceKey);
+  const active = (Array.isArray(staff) ? staff : []).filter((p) => p.active !== false && p.facility_id);
+  if (!active.length) return { error: bad };
+  const { data: owned } = await sbGet(`facilities?id=in.(${active.map((p) => encodeURIComponent(p.facility_id)).join(',')})&user_id=eq.${userId}&select=id`, serviceKey);
+  const mine = new Set((Array.isArray(owned) ? owned : []).map((f) => f.id));
+  const people = active.filter((p) => mine.has(p.facility_id));
+  if (!people.length) return { error: json({ error: 'This Title22 login is for a different company’s clock.' }, 403) };
+
+  const { data: members } = await sbGet(`tello_staff_members?user_id=eq.${userId}&select=*`, serviceKey);
+  const { data: cfg } = await sbGet(`tello_staff_config?user_id=eq.${userId}&select=homes`, serviceKey);
+  const list = Array.isArray(members) ? members : [];
+  const homes = (Array.isArray(cfg) && cfg[0] && cfg[0].homes) || [];
+  const only = (found) => (found.length === 1 ? found[0] : null);
+  for (const p of people) {
+    const linked = homes.map((h) => h.t22Map && h.t22Map[p.id]).find(Boolean);
+    const m = list.find((x) => x.id === linked)
+      || (p.email && only(list.filter((x) => x.email && namesMatch(x.email, p.email))))
+      || (p.full_name && only(list.filter((x) => namesMatch(x.name, p.full_name))));
+    if (m) return { staffId: m.id };
+  }
+  return { error: json({ error: 'You are not on the staff list here yet. Ask your admin to open Tello Staff.' }, 404) };
+}
+
+async function startSession(userId, staffId, now, serviceKey) {
+  const session = await signSession({ u: userId, s: staffId, exp: now.getTime() + SESSION_HOURS * 3600000 }, serviceKey);
+  const ctx = await loadContext(session, serviceKey);
+  if (ctx.error) return ctx.error;
+  return stateResponse(ctx, now, serviceKey, { session, notice: 'signed_in' });
+}
+
+async function handleTitle22Login(body, env) {
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = typeof body.key === 'string' ? body.key.trim() : '';
+  const username = String(body.username || '').trim().toLowerCase();
+  const code = typeof body.code === 'string' ? body.code.trim() : '';
+  if (!KEY_RE.test(key)) return json({ error: 'This clock link is missing its company key. Ask your admin for the Tello Staff clock link.' }, 400);
+  if (!T22_USERNAME_RE.test(username) || code.length < 6 || code.length > 64) return json({ error: 'That username or code is not right.' }, 401);
+  const { data: cfg } = await sbGet(`tello_staff_config?clock_key=eq.${key}&select=user_id`, serviceKey);
+  const userId = Array.isArray(cfg) && cfg[0] ? cfg[0].user_id : null;
+  if (!userId) return json({ error: 'This clock link is not valid. Ask your admin for the Tello Staff clock link.' }, 404);
+  const found = await title22Member(userId, username, code, serviceKey);
+  if (found.error) return found.error;
+  return startSession(userId, found.staffId, new Date(), serviceKey);
+}
+
 async function handleLogin(body, env) {
+  if (body.username !== undefined) return handleTitle22Login(body, env);
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   const key = typeof body.key === 'string' ? body.key.trim() : '';
   const empNo = typeof body.empNo === 'string' ? body.empNo.trim().slice(0, 20) : '';
@@ -371,10 +442,7 @@ async function handleLogin(body, env) {
       body: JSON.stringify({ failed_count: 0, locked_until: null }),
     });
   }
-  const session = await signSession({ u: userId, s: cred.staff_id, exp: now.getTime() + SESSION_HOURS * 3600000 }, serviceKey);
-  const ctx = await loadContext(session, serviceKey);
-  if (ctx.error) return ctx.error;
-  return stateResponse(ctx, now, serviceKey, { session, notice: 'signed_in' });
+  return startSession(userId, cred.staff_id, now, serviceKey);
 }
 
 // Names for the "tap your name" list: only people the admin has given a PIN.

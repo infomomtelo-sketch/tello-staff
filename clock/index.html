@@ -884,7 +884,8 @@ async function renderLogin(message) {
     <div class="clock-status">Who is clocking in?</div>${infoBox(message)}
     <input id="pickSearch" class="pick-search" type="search" placeholder="Search your name" autocomplete="off" />
     <div id="pickList" class="pick-list"></div>
-    <button type="button" class="link-btn" id="useEmp">Use my employee number instead</button></div>`;
+    <button type="button" class="link-btn" id="useEmp">Use my employee number instead</button>
+    <button type="button" class="link-btn" id="useT22">Sign in with my Title22 login</button></div>`;
   draw('');
   document.getElementById('pickSearch').addEventListener('input', (ev) => draw(ev.target.value));
   document.getElementById('pickList').addEventListener('click', (ev) => {
@@ -894,6 +895,51 @@ async function renderLogin(message) {
     renderPin({ staffId: m.id }, m.name);
   });
   document.getElementById('useEmp').addEventListener('click', () => renderEmpEntry(''));
+  document.getElementById('useT22').addEventListener('click', () => renderTitle22(''));
+}
+
+// Alternative: the username and code made for this person in Title22.
+function renderTitle22(err, name) {
+  idleReset(() => renderLogin(''), 60000);
+  document.getElementById('content').innerHTML = `<div class="clock-card"><div class="clock-label">Tello Staff</div>
+    <div class="clock-status">Title22 login</div>
+    <form id="t22Form" autocomplete="off" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;text-align:left">
+      <label class="login-label">Username
+        <input id="t22User" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30" value="${esc(name || '')}" required /></label>
+      <label class="login-label">Code
+        <input id="t22Code" type="password" autocomplete="off" autocapitalize="none" maxlength="64" required /></label>
+      <button type="submit" class="clock-btn primary">Sign in</button>
+    </form>
+    <div class="clock-err">${esc(err)}</div>
+    <button type="button" class="link-btn" id="backList">Back to names</button></div>`;
+  document.getElementById(name ? 't22Code' : 't22User').focus();
+  document.getElementById('backList').addEventListener('click', () => renderLogin(''));
+  document.getElementById('t22Form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = ev.target.querySelector('button');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const username = document.getElementById('t22User').value.trim();
+    try {
+      await signIn({ username, code: document.getElementById('t22Code').value.trim() });
+    } catch (e) {
+      renderTitle22(e.message, username);
+    }
+  });
+}
+
+async function signIn(who) {
+  const res = await fetch('/api/staff-clock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'login', key: ORG_KEY, ...who }) });
+  const data = await readJson(res);
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  idleReset();
+  SESSION = data.session;
+  try { sessionStorage.setItem('tello-clock-session', SESSION); } catch (e) { /* ignore */ }
+  applyClockData(data);
+  clock.autoPunch = true;
+  idleLeave();
+  document.getElementById('content').innerHTML = '<div class="clock-card"><div class="clock-sub">Signing you in…</div></div>';
+  loadAndRender(null, null);
 }
 
 // Step 1 (alternative): type the employee number
@@ -937,17 +983,7 @@ function renderPin(who, label, err) {
   const submit = async () => {
     busy = true;
     try {
-      const res = await fetch('/api/staff-clock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'login', key: ORG_KEY, ...who, pin }) });
-      const data = await readJson(res);
-      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-      idleReset();
-      SESSION = data.session;
-      try { sessionStorage.setItem('tello-clock-session', SESSION); } catch (e) { /* ignore */ }
-      applyClockData(data);
-      clock.autoPunch = true;
-      idleLeave();
-      document.getElementById('content').innerHTML = '<div class="clock-card"><div class="clock-sub">Signing you in…</div></div>';
-      loadAndRender(null, null);
+      await signIn({ ...who, pin });
     } catch (e2) {
       renderPin(who, label, e2.message);
     }
