@@ -825,6 +825,12 @@
   @keyframes voicePulse { 0%,100% { box-shadow: 0 0 0 0 rgba(214,69,69,0.55); } 50% { box-shadow: 0 0 0 14px rgba(214,69,69,0); } }
   .voice-note { position: fixed; right: 16px; bottom: 144px; z-index: 400; max-width: min(320px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 10px; background: var(--card, #1f3d31); color: var(--text, #fff); border: 1px solid var(--accent); font-size: 13px; line-height: 1.35; display: none; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
   .voice-note.show { display: block; }
+  .t22-alert { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--gold, #c9a227); border-radius: 10px; font-size: 14px; }
+  .t22-alert a { color: inherit; font-weight: 700; }
+  .t22-lock { display: none; text-align: center; padding: 32px 12px; }
+  .t22-lock a { display: inline-block; text-decoration: none; margin: 10px 0; }
+  #app.t22-off:not([data-tab="time"]) .view { display: none !important; }
+  #app.t22-off:not([data-tab="time"]) .t22-lock { display: block; }
 </style>
 </head>
 <body>
@@ -930,6 +936,13 @@
 
   <div class="app-scroll" id="appScroll">
   <main class="app-main">
+    <div id="t22Alert" class="t22-alert no-print" hidden><span id="t22AlertText"></span> <a class="t22-pay" target="_blank" rel="noopener">Add Tello Staff, $10/mo per home</a></div>
+    <div id="t22Lock" class="t22-lock no-print">
+      <h2>Your 30 free days ended</h2>
+      <p>Schedule, staff and new clock-ins are off. Your records are saved, and hours already recorded are still under Time.</p>
+      <a class="btn-outline t22-pay" target="_blank" rel="noopener">Add Tello Staff, $10/mo per home</a>
+      <p class="muted">After paying, reload this page.</p>
+    </div>
     <div id="view-schedule" class="view"></div>
 
     <div id="view-today" class="view"></div>
@@ -1377,6 +1390,7 @@ async function enterApp(user) {
     await loadChatMessages();
     try { await importFromTitle22(); } catch (e) { failImport(e); }
     await hasEmailColumn();
+    await applyTitle22Access();
     await loadStaff();
     await loadShareLinks();
     refreshOpenEntries();
@@ -2050,11 +2064,47 @@ async function clearChatHistory() {
 // ---------------------------------------------------------------------------
 const TITLE22_SAMPLE_HOMES = ['Sunrise Demo Home (Sample)', 'Sample ARF (Demo)'];
 
+// Title22 accounts get Tello Staff free for 30 days, then it is off until paid.
+// Same rule in functions/api/staff-clock.js. Accounts with no Title22 home are
+// not touched.
+const T22_FREE_DAYS = 30;
+const T22_PAY_LINK = 'https://buy.stripe.com/5kQ00ieqC6p0g2fbfUg360v';
+
+function t22Start(homes) {
+  const all = homes.flatMap((h) => [h.t22Since, h.t22GoneSince]).filter(Boolean).map((d) => Date.parse(d)).filter(Number.isFinite);
+  return all.length ? Math.min(...all) : null;
+}
+
+// Reads whether this account pays, and shows the alert or the lock. A read that
+// fails changes nothing: nobody is locked out on a guess.
+async function applyTitle22Access() {
+  const app = document.getElementById('app');
+  const bar = document.getElementById('t22Alert');
+  app.classList.remove('t22-off');
+  bar.hidden = true;
+  const start = state.configLoadFailed ? null : t22Start(state.config.homes);
+  if (!start) return;
+  const { data, error } = await sb.from('profiles').select('title22_staff_addon').eq('id', state.user.id).maybeSingle();
+  if (error || !data || data.title22_staff_addon === true) return;
+  const left = Math.ceil((start + T22_FREE_DAYS * 86400000 - Date.now()) / 86400000);
+  const link = new URL(T22_PAY_LINK);
+  link.searchParams.set('client_reference_id', state.user.id);
+  if (state.user.email) link.searchParams.set('prefilled_email', state.user.email);
+  document.querySelectorAll('.t22-pay').forEach((a) => { a.href = link.toString(); });
+  if (left <= 0) { app.classList.add('t22-off'); return; }
+  document.getElementById('t22AlertText').textContent = `Free for ${left} more day${left === 1 ? '' : 's'}.`;
+  bar.hidden = false;
+}
+
 async function importFromTitle22() {
   if (state.configLoadFailed) return;
   const uid = state.user.id;
   const paid = await sb.from('profiles').select('title22_staff_addon').eq('id', uid).maybeSingle();
-  if (paid.error || !paid.data || paid.data.title22_staff_addon !== true) return;
+  if (paid.error) return;
+  // Unpaid accounts get the copy during their free days, not after.
+  const start = t22Start(state.config.homes);
+  if (!(paid.data && paid.data.title22_staff_addon === true)
+    && start && Date.now() >= start + T22_FREE_DAYS * 86400000) return;
 
   const fac = await sb.from('facilities').select('*').eq('user_id', uid).order('name');
   // A failed staff-directory read must not look like "nobody here yet".
@@ -2097,6 +2147,7 @@ async function importFromTitle22() {
       home.t22 = f.id;
       changed = true;
     }
+    if (!home.t22Since) { home.t22Since = new Date().toISOString(); changed = true; }
     const map = home.t22Map || {};
     const taken = new Set(Object.values(map));
     for (const person of res.data || []) {
@@ -2297,9 +2348,12 @@ async function removeHome(id) {
   state.config.homes = state.config.homes.filter((h) => h.id !== id);
   // Remember a removed Title22 home, so the import does not bring it back.
   const gone = (home.t22Gone || []).concat(home.t22 ? [home.t22] : []);
+  const goneSince = t22Start([home]) ? new Date(t22Start([home])).toISOString() : null;
   if (gone.length) {
     if (!state.config.homes.length) state.config.homes = defaultConfig().homes;
     state.config.homes[0].t22Gone = (state.config.homes[0].t22Gone || []).concat(gone);
+    // Removing a home does not restart the 30 free days.
+    if (goneSince) state.config.homes[0].t22GoneSince = [state.config.homes[0].t22GoneSince, goneSince].filter(Boolean).sort()[0];
   }
   await saveConfig();
   await loadShareLinks();
@@ -2358,6 +2412,7 @@ async function markRequestHandled(id) {
 // Render — app shell
 // ---------------------------------------------------------------------------
 function renderApp() {
+  document.getElementById('app').dataset.tab = state.tab;
   document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
   document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
   const view = document.getElementById('view-' + state.tab);
@@ -4207,6 +4262,7 @@ function finishTour() {
 }
 
 function maybeAutoStartTour() {
+  if (document.getElementById('app').classList.contains('t22-off')) return; // nothing to tour while locked
   let seen = false;
   try { seen = localStorage.getItem(TOUR_SEEN_KEY) === '1'; } catch { /* private mode etc. */ }
   if (seen || state.tourStep !== null) return;

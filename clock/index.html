@@ -800,7 +800,7 @@ function renderHours() {
 // page to clock in/out and see their own hours and schedule.
 // ---------------------------------------------------------------------------
 const qs = new URLSearchParams(location.search);
-const ORG_KEY = (qs.get('k') || '').trim();
+let ORG_KEY = (qs.get('k') || '').trim();
 if (qs.get('embed') === '1') document.body.classList.add('embed');
 if (qs.get('kiosk') === '1') document.body.classList.add('kiosk');
 const KIOSK = qs.get('kiosk') === '1';
@@ -935,6 +935,7 @@ async function signIn(who) {
   idleReset();
   SESSION = data.session;
   try { sessionStorage.setItem('tello-clock-session', SESSION); } catch (e) { /* ignore */ }
+  if (data.clockKey) ORG_KEY = data.clockKey;
   applyClockData(data);
   clock.autoPunch = true;
   idleLeave();
@@ -1011,9 +1012,28 @@ function maybeAutoPunch() {
   else { clock.autoPunchAfterConsent = true; }
 }
 
+// Opened from the "Tello Clock-in" button in a Title22 staff login. The pass is
+// in the #fragment (never sent in the address) and is removed at once.
+function title22Pass() {
+  const m = /#t22=([^&]+)/.exec(location.hash || '');
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  // Whoever was signed in before on this screen is signed out first.
+  SESSION = '';
+  try { sessionStorage.removeItem('tello-clock-session'); } catch (e) { /* ignore */ }
+  try { const p = JSON.parse(decodeURIComponent(m[1])); return { t22Token: p.access_token, facility: p.facility }; }
+  catch (e) { return {}; }
+}
+
 function init() {
   setInterval(tick, 1000);
   setInterval(loadClock, 60000); // pick up admin changes and schedule edits
+  const pass = title22Pass();
+  if (pass) {
+    document.getElementById('content').innerHTML = '<div class="clock-card"><div class="clock-sub">Signing you in…</div></div>';
+    signIn({ t22Token: pass.t22Token || '', facility: pass.facility || '' }).catch((e) => renderError(e.message));
+    return;
+  }
   if (!ORG_KEY) {
     renderError('This time clock link is missing its company key. Ask your admin for the Tello Staff clock link.');
     return;

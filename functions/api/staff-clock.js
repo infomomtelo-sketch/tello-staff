@@ -352,6 +352,10 @@ async function title22Member(userId, username, code, serviceKey) {
   const people = active.filter((p) => mine.has(p.facility_id));
   if (!people.length) return { error: json({ error: 'This Title22 login is for a different company’s clock.' }, 403) };
 
+  return matchTitle22Staff(userId, people, serviceKey);
+}
+
+async function matchTitle22Staff(userId, people, serviceKey) {
   const { data: members } = await sbGet(`tello_staff_members?user_id=eq.${userId}&select=*`, serviceKey);
   const { data: cfg } = await sbGet(`tello_staff_config?user_id=eq.${userId}&select=homes`, serviceKey);
   const list = Array.isArray(members) ? members : [];
@@ -374,6 +378,55 @@ async function startSession(userId, staffId, now, serviceKey) {
   return stateResponse(ctx, now, serviceKey, { session, notice: 'signed_in' });
 }
 
+// Title22 accounts: free for 30 days, then off until paid (same rule as
+// app/index.html). Only stops NEW clock-ins: anyone on the clock can still clock
+// out. Any read that fails lets the person work.
+const T22_FREE_DAYS = 30;
+const OFF_MESSAGE = 'Tello Staff is off for this company: the 30 free days ended. Tell your administrator, and write down your start time.';
+
+async function title22Off(userId, homes, now, serviceKey) {
+  const starts = (homes || []).flatMap((h) => [h.t22Since, h.t22GoneSince]).filter(Boolean).map((d) => Date.parse(d)).filter(Number.isFinite);
+  if (!starts.length || now.getTime() < Math.min(...starts) + T22_FREE_DAYS * 86400000) return false;
+  const { ok, data } = await sbGet(`profiles?id=eq.${userId}&select=title22_staff_addon`, serviceKey);
+  return ok && Array.isArray(data) && data.length > 0 && data[0].title22_staff_addon !== true;
+}
+
+// The "Tello Clock-in" button in a Title22 staff login: their Title22 sign-in is
+// the proof, so nothing is typed. Only for a home whose owner pays.
+async function handleTitle22Token(body, env) {
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const token = String(body.t22Token || '');
+  const facility = String(body.facility || '');
+  const again = json({ error: 'Open the clock again from your Title22 menu.' }, 401);
+  if (token.length < 20 || !/^[0-9a-f-]{36}$/i.test(facility)) return again;
+  const who = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: serviceKey, Authorization: `Bearer ${token}` } });
+  const user = who.ok ? await who.json().catch(() => null) : null;
+  if (!user || !/^[0-9a-f-]{36}$/i.test(user.id || '')) return again;
+  const { data: logins } = await sbGet(`staff_logins?auth_user_id=eq.${user.id}&select=id,staff_id`, serviceKey);
+  const login = Array.isArray(logins) ? logins[0] : null;
+  if (!login) return json({ error: 'This button is for Title22 staff logins.' }, 403);
+  const ids = new Set([login.staff_id]);
+  const { data: links } = await sbGet(`staff_login_homes?login_id=eq.${login.id}&select=staff_id`, serviceKey);
+  (Array.isArray(links) ? links : []).forEach((l) => ids.add(l.staff_id));
+  const { data: staff } = await sbGet(`staff?id=in.(${[...ids].map(encodeURIComponent).join(',')})&facility_id=eq.${facility}&select=id,facility_id,full_name,email,active`, serviceKey);
+  const people = (Array.isArray(staff) ? staff : []).filter((p) => p.active !== false);
+  if (!people.length) return json({ error: 'You are not on the staff list for this home.' }, 403);
+  const { data: homes } = await sbGet(`facilities?id=eq.${facility}&select=user_id`, serviceKey);
+  const userId = Array.isArray(homes) && homes[0] ? homes[0].user_id : null;
+  if (!userId) return again;
+  const { data: owner } = await sbGet(`profiles?id=eq.${userId}&select=title22_staff_addon`, serviceKey);
+  if (!(Array.isArray(owner) && owner[0] && owner[0].title22_staff_addon === true)) {
+    return json({ error: 'The Tello clock is not on for this home. Ask your administrator.' }, 403);
+  }
+  const found = await matchTitle22Staff(userId, people, serviceKey);
+  if (found.error) return found.error;
+  const res = await startSession(userId, found.staffId, new Date(), serviceKey);
+  if (!res.ok) return res;
+  // The company's clock key, so signing out lands on its usual name list.
+  const { data: cfg } = await sbGet(`tello_staff_config?user_id=eq.${userId}&select=clock_key`, serviceKey);
+  return json({ ...(await res.json()), clockKey: (Array.isArray(cfg) && cfg[0] && cfg[0].clock_key) || '' });
+}
+
 async function handleTitle22Login(body, env) {
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   const key = typeof body.key === 'string' ? body.key.trim() : '';
@@ -390,6 +443,7 @@ async function handleTitle22Login(body, env) {
 }
 
 async function handleLogin(body, env) {
+  if (body.t22Token !== undefined) return handleTitle22Token(body, env);
   if (body.username !== undefined) return handleTitle22Login(body, env);
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   const key = typeof body.key === 'string' ? body.key.trim() : '';
@@ -653,6 +707,7 @@ async function handlePost(context) {
 
   if (action === 'in') {
     if (open) return stateResponse(ctx, now, serviceKey, { notice: 'already_in' });
+    if (await title22Off(ctx.userId, ctx.homes, now, serviceKey)) return json({ error: OFF_MESSAGE, code: 'tello_off' }, 403);
     const photo = decodePhoto(body.photo);
     if (!photo) return json({ error: 'A photo is needed to clock in. Please try again.', code: 'photo_required' }, 400);
     // Attach the scheduled shift this punch most plausibly belongs to.
