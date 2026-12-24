@@ -14,6 +14,8 @@
 <style>
   body.embed .site-header, body.embed .shift-note { display: none; }
   body.embed .shift-main { padding: 14px 14px 32px; }
+  body.embed { min-height: 0; }
+  body.embed #content.shift-state { padding: 0; }
   .login-label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); font-weight: 600; }
   .login-label input { padding: 14px; font-size: 20px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font-family: inherit; letter-spacing: 2px; }
   .shift-main { max-width: 560px; margin: 0 auto; padding: 32px 20px 64px; }
@@ -212,6 +214,21 @@ function shiftsLabel(shifts) {
   }).join(', ');
 }
 
+// Inside Title22 the clock stays on top and the month folds away, so the
+// courses below stay close. No sign-out there: it is the Title22 sign-in.
+let shiftsOpen = false;
+function foldShifts() {
+  const content = document.getElementById('content');
+  content.querySelector('.shift-greeting').remove();
+  content.querySelector('#signOutBtn').parentNode.remove();
+  const box = document.createElement('details');
+  box.open = shiftsOpen;
+  box.innerHTML = '<summary style="cursor:pointer;font-weight:700;padding:14px 4px">My shifts and hours</summary>';
+  [...content.children].filter((el) => el.id !== 'clockCard').forEach((el) => box.appendChild(el));
+  box.addEventListener('toggle', () => { shiftsOpen = box.open; });
+  content.appendChild(box);
+}
+
 function renderSchedule(data, token) {
   const todayEntry = data.days.find((d) => d.date === data.today);
   let todayHtml = '';
@@ -277,6 +294,7 @@ function renderSchedule(data, token) {
   document.querySelectorAll('.month-nav').forEach((btn) => {
     btn.addEventListener('click', () => loadAndRender(token, btn.dataset.month));
   });
+  if (INLINE) foldShifts();
   renderClock();
 }
 
@@ -510,10 +528,11 @@ function takeSelfie(buttonLabel) {
         <button type="button" class="clock-btn" id="camCancel">Cancel</button>
       </div>`;
     document.body.appendChild(ov);
+    tellTitle22('camera-on');
     const video = ov.querySelector('video');
     let gone = false;
     const giveUp = setTimeout(() => { stop(); resolve(null); }, 60000);
-    const stop = () => { gone = true; clearTimeout(giveUp); if (stream) stream.getTracks().forEach((t) => t.stop()); ov.remove(); };
+    const stop = () => { gone = true; clearTimeout(giveUp); if (stream) stream.getTracks().forEach((t) => t.stop()); ov.remove(); tellTitle22('camera-off'); };
     ov.querySelector('#camCancel').addEventListener('click', () => { stop(); resolve(null); });
     ov.querySelector('#camShot').addEventListener('click', () => {
       if (!video.videoWidth) return;
@@ -664,7 +683,7 @@ function afterPunch(data, before) {
     not_on_break: 'You are not on a break.',
     clocked_out: 'You are clocked out. Thank you!',
   }[data.notice];
-  if (done) leaveIn(AFTER_PUNCH_MS, done);
+  if (done && !INLINE) leaveIn(AFTER_PUNCH_MS, done);
 }
 
 function renderClock() {
@@ -709,14 +728,15 @@ function renderClock() {
       <div class="clock-sub">${sub}</div>
       ${body}
       ${totalsHtml(d)}
-      <div class="clock-actions">${actions}<button type="button" class="clock-btn" data-done="1" ${clock.busy ? 'disabled' : ''}>Done</button></div>
+      <div class="clock-actions">${actions}${INLINE ? '' : `<button type="button" class="clock-btn" data-done="1" ${clock.busy ? 'disabled' : ''}>Done</button>`}</div>
       ${needConsent && !ob ? consentHtml(d) : ''}
       ${clock.err ? `<div class="clock-err">${esc(clock.err)}</div>` : ''}
       ${clock.say ? `<div class="tello-say" id="telloSay"><b>Tello:</b> ${esc(clock.say)}</div>` : ''}
       <div class="clock-sub" style="margin-top:12px">Times are recorded by the server. Clocking in or out takes a photo${d.locationRequired ? ' and checks your location at that moment' : ''}.</div>
     </div>`;
   card.querySelectorAll('[data-punch]').forEach((b) => b.addEventListener('click', () => punch(b.dataset.punch)));
-  card.querySelector('[data-done]').addEventListener('click', () => signOut(''));
+  const done = card.querySelector('[data-done]');
+  if (done) done.addEventListener('click', () => signOut(''));
   const ck = card.querySelector('#consentOk');
   if (ck) ck.addEventListener('change', () => { clock.tick = ck.checked; });
   const cb = card.querySelector('[data-consent]');
@@ -804,6 +824,10 @@ let ORG_KEY = (qs.get('k') || '').trim();
 if (qs.get('embed') === '1') document.body.classList.add('embed');
 if (qs.get('kiosk') === '1') document.body.classList.add('kiosk');
 const KIOSK = qs.get('kiosk') === '1';
+// Inside a Title22 staff login: already signed in there, so no name list, no
+// idle sign-out and no "Done". Title22 is told the height and the camera state.
+const INLINE = qs.get('embed') === '1' && window.parent !== window && /(^|#|&)t22=/.test(location.hash || '');
+function tellTitle22(msg) { if (INLINE) window.parent.postMessage({ t22clock: msg }, 'https://title22.app'); }
 let SESSION = '';
 try { SESSION = sessionStorage.getItem('tello-clock-session') || ''; } catch (e) { /* storage blocked */ }
 
@@ -828,12 +852,14 @@ function leaveIn(ms, message) {
   }, ms);
 }
 function idleLeave() {
-  if (!SESSION) return;
+  if (!SESSION || INLINE) return;
   leaveIn(clock.data && !clock.data.consented ? IDLE_NOTICE_MS : IDLE_MS, 'Signed out. Tap your name to continue.');
 }
 ['pointerdown', 'keydown', 'scroll', 'touchmove'].forEach((ev) => document.addEventListener(ev, idleLeave, true));
 
 function signOut(message) {
+  // Inside Title22 the sign-in belongs to Title22: ask it to open a fresh one.
+  if (INLINE) { tellTitle22('reload'); return; }
   clearTimeout(leaveTimer);
   SESSION = '';
   try { sessionStorage.removeItem('tello-clock-session'); } catch (e) { /* ignore */ }
@@ -1008,8 +1034,23 @@ function maybeAutoPunch() {
   if (!clock.autoPunch || !clock.data) return;
   clock.autoPunch = false;
   if (clock.data.open) return; // already clocked in: show the clock card
+  // Inside Title22 people also sign in from home to train: the camera opens by
+  // itself only around a scheduled shift, and only once for it.
+  if (INLINE && !shiftIsDue()) return;
   if (clock.data.consented) { punch('in'); }
   else { clock.autoPunchAfterConsent = true; }
+}
+
+function shiftIsDue() {
+  const now = nowMs();
+  const s = (clock.data.shifts || []).find((x) => now >= new Date(x.start).getTime() - 30 * 60000 && now < new Date(x.end).getTime());
+  if (!s) return false;
+  try {
+    const k = 'tello-clock-asked:' + s.start;
+    if (localStorage.getItem(k)) return false;
+    localStorage.setItem(k, '1');
+  } catch (e) { /* storage blocked: ask */ }
+  return true;
 }
 
 // Opened from the "Tello Clock-in" button in a Title22 staff login. The pass is
@@ -1031,7 +1072,14 @@ function init() {
   const pass = title22Pass();
   if (pass) {
     document.getElementById('content').innerHTML = '<div class="clock-card"><div class="clock-sub">Signing you in…</div></div>';
-    signIn({ t22Token: pass.t22Token || '', facility: pass.facility || '' }).catch((e) => renderError(e.message));
+    signIn({ t22Token: pass.t22Token || '', facility: pass.facility || '' })
+      .then(() => {
+        if (!INLINE) return;
+        tellTitle22('ready');
+        const box = document.getElementById('content');
+        new ResizeObserver(() => tellTitle22({ height: Math.ceil(box.getBoundingClientRect().bottom) + 14 })).observe(box);
+      })
+      .catch((e) => renderError(e.message));
     return;
   }
   if (!ORG_KEY) {

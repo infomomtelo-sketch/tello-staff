@@ -414,6 +414,14 @@ async function startSession(userId, staffId, now, serviceKey) {
 const T22_FREE_DAYS = 30;
 const OFF_MESSAGE = 'Tello Staff is off for this company: the 30 free days ended. Tell your administrator, and write down your start time.';
 
+// Has this company started its free days and not used them up?
+async function title22Trial(userId, now, serviceKey) {
+  const { data } = await sbGet(`tello_staff_config?user_id=eq.${userId}&select=homes`, serviceKey);
+  const homes = (Array.isArray(data) && data[0] && data[0].homes) || [];
+  const starts = homes.flatMap((h) => [h.t22Since, h.t22GoneSince]).filter(Boolean).map((d) => Date.parse(d)).filter(Number.isFinite);
+  return starts.length > 0 && now.getTime() < Math.min(...starts) + T22_FREE_DAYS * 86400000;
+}
+
 async function title22Off(userId, homes, now, serviceKey) {
   const starts = (homes || []).flatMap((h) => [h.t22Since, h.t22GoneSince]).filter(Boolean).map((d) => Date.parse(d)).filter(Number.isFinite);
   if (!starts.length || now.getTime() < Math.min(...starts) + T22_FREE_DAYS * 86400000) return false;
@@ -422,7 +430,8 @@ async function title22Off(userId, homes, now, serviceKey) {
 }
 
 // The "Tello Clock-in" button in a Title22 staff login: their Title22 sign-in is
-// the proof, so nothing is typed. Only for a home whose owner pays.
+// the proof, so nothing is typed. For an owner who pays, or who is inside the
+// 30 free days (which start when they first open Tello Staff).
 async function handleTitle22Token(body, env) {
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   const token = String(body.t22Token || '');
@@ -445,7 +454,8 @@ async function handleTitle22Token(body, env) {
   const userId = Array.isArray(homes) && homes[0] ? homes[0].user_id : null;
   if (!userId) return again;
   const { data: owner } = await sbGet(`profiles?id=eq.${userId}&select=title22_staff_addon`, serviceKey);
-  if (!(Array.isArray(owner) && owner[0] && owner[0].title22_staff_addon === true)) {
+  const paid = Array.isArray(owner) && !!owner[0] && owner[0].title22_staff_addon === true;
+  if (!paid && !(await title22Trial(userId, new Date(), serviceKey))) {
     return json({ error: 'The Tello clock is not on for this home. Ask your administrator.' }, 403);
   }
   const found = await matchTitle22Staff(userId, people, serviceKey);

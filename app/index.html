@@ -1007,6 +1007,7 @@
       };
       if (sess.user.id) window.localStorage.setItem("sb-nwlhsshvqmbhemhxcran-auth-token", JSON.stringify(sess));
     }
+    if (p && p.facility) window.t22Facility = String(p.facility);
     history.replaceState(null, "", window.location.pathname + window.location.search);
   } catch (e) { /* no hand-off — the app's own sign-in stands */ }
 })();
@@ -1392,6 +1393,7 @@ async function enterApp(user) {
     await hasEmailColumn();
     await applyTitle22Access();
     await loadStaff();
+    selectTitle22Home();
     await loadShareLinks();
     refreshOpenEntries();
     if (openEntriesTimer) clearInterval(openEntriesTimer);
@@ -2204,6 +2206,19 @@ async function importFromTitle22() {
     state.manageOpen = false;
     await saveConfig();
   }
+}
+
+// The schedule opens on the Title22 home the person came from. Opened directly,
+// an empty home of this app's own gives way to a copied one.
+function selectTitle22Home() {
+  const homes = state.config.homes;
+  let home = homes.find((h) => window.t22Facility && h.t22 === window.t22Facility);
+  if (!home) {
+    const now = homes.find((h) => h.id === state.selectedHomeId);
+    const used = now && (now.t22 || state.staff.some((m) => m.home_id === now.id));
+    if (!used) home = homes.find((h) => h.t22 && state.staff.some((m) => m.home_id === h.id));
+  }
+  if (home) state.selectedHomeId = home.id;
 }
 
 function failImport(error) {

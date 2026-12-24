@@ -2,7 +2,7 @@
 // Serves the static clock page and adds the response headers that decide which
 // websites may embed it. A customer's own site (e.g. title-22.com) may embed the
 // clock only if the admin listed it under "Allowed websites" in the Time tab;
-// everyone else is refused by the browser (frame-ancestors). Opening the clock
+// everyone else (but title22.app) is refused by the browser (frame-ancestors). Opening the clock
 // as its own page always works.
 
 const SUPABASE_URL = 'https://nwlhsshvqmbhemhxcran.supabase.co';
@@ -12,7 +12,8 @@ const ORIGIN_RE = /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i;
 export async function onRequestGet(context) {
   const res = await context.next();
   const out = new Response(res.body, res);
-  const ancestors = ["'self'"];
+  // Title22 shows the clock inside a staff login's own screen.
+  const ancestors = ["'self'", 'https://title22.app'];
   try {
     const key = new URL(context.request.url).searchParams.get('k') || '';
     const serviceKey = context.env.SUPABASE_SERVICE_ROLE_KEY;
