@@ -361,7 +361,10 @@ function fmtClockSecs(ms) {
 
 // Unpaid breaks come off at their ACTUAL length. Paid-break overage is only
 // flagged (paidOver) — whether to deduct it is the employer's call.
+// Hours the admin removed stay listed but count as zero.
+function isRemoved(e) { return String(e.adjusted_note || '').startsWith('Removed by admin:'); }
 function entryStats(e, atMs) {
+  if (isRemoved(e)) return { span: 0, unpaid: 0, over: 0, paidOver: 0, worked: 0 };
   const inAt = new Date(e.clock_in).getTime();
   const outAt = e.clock_out ? new Date(e.clock_out).getTime() : atMs;
   const span = Math.max(0, (outAt - inAt) / 60000);
@@ -801,7 +804,8 @@ function renderHours() {
       const flags = [];
       if (!e.clock_out && now - new Date(e.clock_in).getTime() > 16 * 3600000) flags.push('Still clocked in — please clock out');
       if (st.over >= 1) flags.push(`Break over by ${Math.round(st.over)} min`);
-      if (e.adjusted_at) flags.push('Adjusted by admin');
+      if (isRemoved(e)) flags.push('Removed by admin — not counted');
+      else if (e.adjusted_at) flags.push('Adjusted by admin');
       return `<div class="hours-row">
         <div><div>${esc(fmtDayLabel(day))}</div>
           <div class="h-sub">${esc(fmtTime(e.clock_in))} – ${e.clock_out ? esc(fmtTime(e.clock_out)) : '…'}${st.unpaid ? ` · breaks −${fmtShort(st.unpaid)}` : ''}</div>

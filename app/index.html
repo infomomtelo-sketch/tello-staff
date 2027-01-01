@@ -3229,7 +3229,13 @@ function fromLocalInput(val) {
   return m ? zonedToUtc(m[1], Number(m[2]), Number(m[3]), clockTz()) : null;
 }
 
+// "Remove" hours: the row is never deleted (time records are kept for payroll
+// law). It is marked in the note, counts as zero, and can be restored.
+const REMOVED_MARK = 'Removed by admin:';
+function isRemoved(e) { return String(e.adjusted_note || '').startsWith(REMOVED_MARK); }
+
 function entryStats(e, atMs) {
+  if (isRemoved(e)) return { span: 0, unpaid: 0, over: 0, paidOver: 0, worked: 0 };
   const inAt = new Date(e.clock_in).getTime();
   const outAt = e.clock_out ? new Date(e.clock_out).getTime() : atMs;
   const span = Math.max(0, (outAt - inAt) / 60000);
@@ -3308,6 +3314,7 @@ async function saveEntryAdjustment(id, inVal, outVal, note) {
   if (outAt && outAt <= inAt) { alert('Clock-out must be after clock-in.'); return; }
   if (outAt && outAt.getTime() > Date.now() + 5 * 60000) { alert('Clock-out cannot be in the future.'); return; }
   if (!note.trim()) { alert('Add a short reason so the change is on record.'); return; }
+  if (note.trim().startsWith(REMOVED_MARK)) { alert('To remove an entry, use the Remove button.'); return; }
   const patch = {
     clock_in: inAt.toISOString(),
     clock_out: outAt ? outAt.toISOString() : null,
@@ -3327,6 +3334,30 @@ async function saveEntryAdjustment(id, inVal, outVal, note) {
   await loadTimeRange();
   renderTime();
   if (state.clockKey) { await loadClockCreds(); renderTime(); }
+}
+
+async function setEntryRemoved(id, removed) {
+  const e = state.timeEntries.find((x) => x.id === id);
+  if (!e || !e.clock_out || isRemoved(e) === removed) return;
+  let note;
+  if (removed) {
+    const reason = window.prompt(`Remove these hours for ${e.staff_name}?\nThe entry stays on record but is not counted.\n\nReason:`);
+    if (reason === null) return;
+    if (!reason.trim()) { alert('Add a short reason so the removal is on record.'); return; }
+    note = `${REMOVED_MARK} ${reason.trim().slice(0, 200)}${e.adjusted_note ? ` || before: ${e.adjusted_note}` : ''}`;
+  } else {
+    const [head, ...rest] = e.adjusted_note.split(' || before: ');
+    const why = head.slice(REMOVED_MARK.length).trim();
+    const before = rest.join(' || before: ');
+    note = before ? `${before} (removed, then restored: ${why})` : `Restored by admin (was removed: ${why})`;
+  }
+  const { error } = await sb.from('tello_staff_clock_entries')
+    .update({ adjusted_at: new Date().toISOString(), adjusted_note: note })
+    .eq('id', id).eq('user_id', state.user.id);
+  if (error) { console.error(error); alert('Could not save: ' + error.message); return; }
+  state.editEntryId = null;
+  await loadTimeRange();
+  renderTime();
 }
 
 // Admin-added entry for a shift with no punch row at all (never clocked
@@ -3420,7 +3451,7 @@ async function exportTimesheetCsv() {
     const st = entryStats(e, now);
     rows.push([e.staff_name, empNoOf(e), e.home_name || '', dayStrIn(e.clock_in), fmtDateTime(e.clock_in), e.clock_out ? fmtDateTime(e.clock_out) : 'STILL OPEN',
       Math.round(st.unpaid), Math.round(st.over), Math.round(st.paidOver), (st.worked / 60).toFixed(2),
-      e.adjusted_at ? 'Yes' : 'No', e.adjusted_note || '',
+      isRemoved(e) ? 'Removed (not counted)' : e.adjusted_at ? 'Yes' : 'No', e.adjusted_note || '',
       e.orig_clock_in ? fmtDateTime(e.orig_clock_in) : '', e.orig_clock_out ? fmtDateTime(e.orig_clock_out) : '',
       e.in_distance_m != null ? Math.round(e.in_distance_m) : '', e.out_distance_m != null ? Math.round(e.out_distance_m) : '',
       e.in_photo ? 'Y' : 'N', e.out_photo ? 'Y' : 'N']);
@@ -3660,14 +3691,19 @@ function renderTime() {
       const flags = [];
       if (!e.clock_out) flags.push(['Still clocked in', overdueMinutes(e, now) > 0]);
       if (st.over >= 1) flags.push([`Break over allowed by ${fmtHrMin(st.over)}${st.paidOver >= 1 ? ` (${fmtHrMin(st.paidOver)} of it in paid breaks — review)` : ''}`, false]);
-      if (e.adjusted_at) flags.push([`Adjusted${e.adjusted_note ? ': ' + e.adjusted_note : ''}${e.orig_clock_in ? ` (was ${fmtT(e.orig_clock_in)}–${e.orig_clock_out ? fmtT(e.orig_clock_out) : 'open'})` : ''}`, false]);
+      const removed = isRemoved(e);
+      if (removed) flags.push([`${e.adjusted_note.split(' || before: ')[0]} (not counted)`, true]);
+      else if (e.adjusted_at) flags.push([`Adjusted${e.adjusted_note ? ': ' + e.adjusted_note : ''}${e.orig_clock_in ? ` (was ${fmtT(e.orig_clock_in)}–${e.orig_clock_out ? fmtT(e.orig_clock_out) : 'open'})` : ''}`, false]);
       return `<div class="time-row">
         <div><div class="time-name">${esc(fmtDayLabel(dayStrIn(e.clock_in)))}</div>
-          <div class="time-sub">${esc(fmtT(e.clock_in))} – ${e.clock_out ? esc(fmtT(e.clock_out)) : '…'}${st.unpaid ? ` · unpaid breaks −${fmtHrMin(st.unpaid)}` : ''}${e.home_name ? ` · ${esc(e.home_name)}` : ''}</div>
+          <div class="time-sub"${removed ? ' style="text-decoration:line-through"' : ''}>${esc(fmtT(e.clock_in))} – ${e.clock_out ? esc(fmtT(e.clock_out)) : '…'}${st.unpaid ? ` · unpaid breaks −${fmtHrMin(st.unpaid)}` : ''}${e.home_name ? ` · ${esc(e.home_name)}` : ''}</div>
           ${flags.map(([t, bad]) => `<div class="time-flag ${bad ? 'bad' : ''}">${esc(t)}</div>`).join('')}
           ${proofLine(e) ? `<div class="time-sub no-print">${esc(proofLine(e))}</div>` : ''}</div>
         <div style="display:flex;gap:8px;align-items:center">${proofButtons(e)}<span class="time-total">${fmtHM(st.worked)}</span>
-          <button class="btn-outline small no-print" data-action="time-edit" data-id="${e.id}">Edit</button></div>
+          ${removed
+            ? `<button class="btn-outline small no-print" data-action="time-restore" data-id="${e.id}">Restore</button>`
+            : `<button class="btn-outline small no-print" data-action="time-edit" data-id="${e.id}">Edit</button>
+          ${e.clock_out ? `<button class="btn-remove no-print" data-action="time-remove" data-id="${e.id}">Remove</button>` : ''}`}</div>
       </div>${state.editEntryId === e.id && !alertIds.has(e.id) ? editPanelHtml(e) : ''}`;
     }).join('');
     return `<div class="time-staff-head"><span>${esc(g.name)}</span><span>${fmtHM(total)}${over >= 1 ? ` · breaks over ${fmtHrMin(over)}` : ''}</span></div>${rows}`;
@@ -3819,6 +3855,12 @@ function onGlobalClick(e) {
       saveEntryAdjustment(btn.dataset.id, panel.querySelector('[data-f=in]').value, panel.querySelector('[data-f=out]').value, panel.querySelector('[data-f=note]').value);
       break;
     }
+    case 'time-remove':
+      setEntryRemoved(btn.dataset.id, true);
+      break;
+    case 'time-restore':
+      setEntryRemoved(btn.dataset.id, false);
+      break;
     case 'time-csv':
       exportTimesheetCsv();
       break;
