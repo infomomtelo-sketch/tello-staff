@@ -3416,6 +3416,13 @@ async function addTimeEntry(form) {
   });
   if (error) { console.error(error); alert('Could not save: ' + error.message); return; }
   state.addEntryOpen = false;
+  // An entry dated outside the dates on screen would save and show nothing, so
+  // move to its week.
+  const day = dayStrIn(inAt);
+  if (day < state.timeFrom || day > state.timeTo) {
+    state.timeFrom = mondayOf(day);
+    state.timeTo = shiftDayStr(state.timeFrom, 6);
+  }
   await refreshOpenEntries();
   await loadTimeRange();
   renderTime();
