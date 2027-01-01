@@ -3246,7 +3246,7 @@ async function refreshOpenEntries() {
   const n = state.openAll.filter((e) => overdueMinutes(e, Date.now()) > 0).length;
   const badge = document.getElementById('timeBadge');
   if (badge) { badge.hidden = !n; badge.textContent = n; }
-  if (state.tab === 'time' && !state.editEntryId && !(document.activeElement && document.getElementById('view-time').contains(document.activeElement))) renderTime();
+  if (state.tab === 'time' && !state.editEntryId && !state.addEntryOpen && !(document.activeElement && document.getElementById('view-time').contains(document.activeElement))) renderTime();
 }
 
 async function loadTimeRange() {
@@ -3989,6 +3989,10 @@ function onGlobalClick(e) {
     case 'time-add-toggle':
       state.addEntryOpen = !state.addEntryOpen;
       renderTime();
+      if (state.addEntryOpen) {
+        const addForm = document.querySelector('form[data-form="time-add"]');
+        if (addForm) addForm.scrollIntoView({ block: 'nearest' });
+      }
       break;
     case 'time-add-cancel':
       state.addEntryOpen = false;
