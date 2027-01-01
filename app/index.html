@@ -850,7 +850,7 @@
     </form>
     <div id="signupTerms" class="auth-terms" style="display:none">
       Free 30 days. Then $10/mo per home.<br>
-      $5/mo per home with Title22 MAR + ADL.<br>
+      $5/mo per home with a Title22 package or MAR + ADL.<br>
       By creating an account you agree to the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>.
     </div>
     <button class="link-btn" data-action="forgot-password" id="forgotBtn">Forgot password?</button>
@@ -936,12 +936,12 @@
 
   <div class="app-scroll" id="appScroll">
   <main class="app-main">
-    <div id="t22Alert" class="t22-alert no-print" hidden><span id="t22AlertText"></span> <a class="t22-pay" target="_blank" rel="noopener">Add Tello Staff, $10/mo per home</a></div>
+    <div id="t22Alert" class="t22-alert no-print" hidden><span id="t22AlertText"></span> <a class="t22-pay" href="#">Add Tello Staff</a></div>
     <div id="t22Lock" class="t22-lock no-print">
       <h2>Your 30 free days ended</h2>
       <p>Schedule, staff and new clock-ins are off. Your records are saved, and hours already recorded are still under Time.</p>
-      <a class="btn-outline t22-pay" target="_blank" rel="noopener">Add Tello Staff, $10/mo per home</a>
-      <p class="muted">After paying, reload this page.</p>
+      <a class="btn-outline t22-pay" href="#">Add Tello Staff</a>
+      <p class="muted">Charged at checkout, then every month until you <a href="https://billing.stripe.com/p/login/3cIfZgbeq6p03ft1Fkg3600" target="_blank" rel="noopener">cancel</a>. After paying, reload this page.</p>
     </div>
     <div id="view-schedule" class="view"></div>
 
@@ -2070,7 +2070,42 @@ const TITLE22_SAMPLE_HOMES = ['Sunrise Demo Home (Sample)', 'Sample ARF (Demo)']
 // Same rule in functions/api/staff-clock.js. Accounts with no Title22 home are
 // not touched.
 const T22_FREE_DAYS = 30;
-const T22_PAY_LINK = 'https://buy.stripe.com/5kQ00ieqC6p0g2fbfUg360v';
+// The checkout server sets the price: $5 a home with a Title22 package or
+// MAR + ADL, otherwise $10. Never a fixed-price Payment Link.
+const T22_CHECKOUT_URL = 'https://stripe-webhook.infomomtelo.workers.dev/checkout';
+
+function t22Price(p) {
+  const pkg = !!p.title22_package && !(p.title22_plan_expires_at && Date.parse(p.title22_plan_expires_at) <= Date.now());
+  return pkg || p.title22_binder_addon === true ? 5 : 10;
+}
+
+// One home to start; the number of homes can be changed on Stripe's page.
+async function t22Pay(link) {
+  if (link.dataset.busy) return;
+  link.dataset.busy = '1';
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('Sign in again, then try once more.');
+    const res = await fetch(T22_CHECKOUT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ cart: { package: null, trainingTier: null, binderHomes: 0, staffHomes: 1 }, adjustable_homes: true }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.url) throw new Error(out.error || 'Checkout could not be opened. Nothing was charged.');
+    window.location.href = out.url;
+  } catch (e) {
+    delete link.dataset.busy;
+    window.alert(e.message || 'Checkout could not be opened. Nothing was charged.');
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('.t22-pay');
+  if (!link) return;
+  e.preventDefault();
+  t22Pay(link);
+});
 
 function t22Start(homes) {
   const all = homes.flatMap((h) => [h.t22Since, h.t22GoneSince]).filter(Boolean).map((d) => Date.parse(d)).filter(Number.isFinite);
@@ -2086,13 +2121,11 @@ async function applyTitle22Access() {
   bar.hidden = true;
   const start = state.configLoadFailed ? null : t22Start(state.config.homes);
   if (!start) return;
-  const { data, error } = await sb.from('profiles').select('title22_staff_addon').eq('id', state.user.id).maybeSingle();
+  const { data, error } = await sb.from('profiles').select('title22_staff_addon,title22_package,title22_binder_addon,title22_plan_expires_at').eq('id', state.user.id).maybeSingle();
   if (error || !data || data.title22_staff_addon === true) return;
   const left = Math.ceil((start + T22_FREE_DAYS * 86400000 - Date.now()) / 86400000);
-  const link = new URL(T22_PAY_LINK);
-  link.searchParams.set('client_reference_id', state.user.id);
-  if (state.user.email) link.searchParams.set('prefilled_email', state.user.email);
-  document.querySelectorAll('.t22-pay').forEach((a) => { a.href = link.toString(); });
+  const price = t22Price(data);
+  document.querySelectorAll('.t22-pay').forEach((a) => { a.textContent = `Add Tello Staff, $${price}/mo per home`; });
   if (left <= 0) { app.classList.add('t22-off'); return; }
   document.getElementById('t22AlertText').textContent = `Free for ${left} more day${left === 1 ? '' : 's'}.`;
   bar.hidden = false;
